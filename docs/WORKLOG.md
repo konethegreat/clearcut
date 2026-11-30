@@ -2,6 +2,13 @@
 
 _Newest first. Append an entry for each working session. Written by Kone Tshivhinda & Claude._
 
+## 2026-11-30: the Audit workflow goes green again (url 2.5.9)
+**Done**
+- **The `Audit` workflow failed on `main` for every run since 2026-11-20** on a new RustSec advisory, not on anything this repository changed: RUSTSEC-2026-0592, "Stack overflow in `Url::origin()` on nested `blob:` URLs", against `url` 2.5.8. The audit found 1 vulnerability and exited 1, which also marked every open Dependabot bump red because `rust` runs `cargo audit`.
+- Pinned `url` to 2.5.9 (first patched version) in `Cargo.lock` with `cargo update -p url --precise 2.5.9`; `form_urlencoded` moved 1.2.2 to 1.2.3 with it. No source change and no new direct dependency: `url` is transitive, and `.cargo/audit.toml` exceptions were not touched because a patched release exists.
+- **Tests:** `cargo test -j 2` across the ten crates without `sqlx::test` passes, 230 tests. The seven crates that need a database (`admin`, `intake`, `jobs`, `keys`, `pipeline`, `server`, `store`) fail locally only because `DATABASE_URL` is not set; they run against the `postgres:17` service in `ci.yml` and in `audit.yml`.
+**Next**: after this lands, rebase the six open Dependabot PRs (#157 to #162) so their `rust` job runs against the patched lockfile. The `chrono` unmaintained warning (RUSTSEC-2026-0543) stays an allowed warning and does not fail the audit.
+
 ## 2026-11-05 (part 86): a page that stops keeps what its parts read
 **Done**
 - **A page that stops mid-parts keeps the merged draft.** The parts that did read are merged and kept as the page's draft, with the least certain part's attempt as its origin, so a person starts from what was read instead of an empty page. This holds when a part is refused, a part cannot be read, a part ends `budget`, `call_cap` or `cannot_be_sent_safely`, a part is cut off at the ceiling (`too_dense`), two parts disagree (`part_conflict`), and when the next part cannot be built from a fresh or a stored plan. A page where no part gave a reading, or whose merged reading is too large for the store's column, still has no draft, as before. This brings the code back to the design's §6.3, §6.4 and §11.
