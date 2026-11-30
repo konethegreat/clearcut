@@ -244,3 +244,16 @@ fn a_stored_plan_with_overflowing_numbers_is_refused_not_panicked() {
     huge_words["parts"][1]["words"] = json!(usize::MAX);
     assert!(serde_json::from_value::<super::parts::PartsPlan>(huge_words).is_err());
 }
+
+#[test]
+fn band_only_plan_covers_page_and_round_trips_through_json() {
+    let plan = super::parts::plan_bands(&[(0, 333), (333, 667), (667, 1_000)], true).unwrap();
+    assert!(plan.is_band_only());
+    assert!(plan.seam_uncertain());
+    assert_eq!(plan.seams(), vec![333, 667]);
+    let json = serde_json::to_value(&plan).unwrap();
+    let back: super::parts::PartsPlan = serde_json::from_value(json).unwrap();
+    assert_eq!(back, plan);
+    assert!(super::parts::plan_bands(&[(0, 500), (600, 1_000)], false).is_none());
+    assert!(super::parts::plan_bands(&[(0, 1_000)], false).is_none());
+}

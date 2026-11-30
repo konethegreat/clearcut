@@ -42,8 +42,8 @@ mod tests_estimate;
 use bytes::Bytes;
 use clearcut_core::cost::{BudgetCheck, BudgetScope, Cost, ExchangeRate, PriceTable, TokenUsage};
 use clearcut_core::escalation::{
-    assess, merge_parts, plan_parts, Assessment, CallKind, CallPlan, ConfidenceBasis, EscalationReason,
-    Outcome, PageOutcome, PageReader, Part, PartsPlan, Picture, PositionedWord, ReadingEvidence,
+    assess, merge_parts_with_seam, plan_bands, plan_parts, Assessment, CallKind, CallPlan, ConfidenceBasis,
+    EscalationReason, Outcome, PageOutcome, PageReader, PartsPlan, Picture, PositionedWord, ReadingEvidence,
     ReviewReason, RouterPolicy, Step, TextCheck, ThinkingEffort, Verdict,
 };
 use clearcut_core::event::{Confidence, DocumentId, Extractor};
@@ -58,7 +58,7 @@ use clearcut_core::text_check::{check_against_text, TextCheckReport, TextTrust};
 use clearcut_core::Currency;
 use clearcut_docproc::{
     Crop, DocumentProcessor, ImageFormat, PageContent, PageRange, PageSource, PartWindow, ProcessError,
-    RenderOptions, RenderedPage, WorkerMasker,
+    RenderOptions, RenderedPage, WorkerCapabilities, WorkerMasker,
 };
 use clearcut_pack::{
     build_pack, prompt_version, DocumentContext, FailureReport, ImageMasker, NoMasker, PackError,
@@ -218,7 +218,7 @@ pub struct PartsEvidence {
     pub read: u8,
     /// The bottom of each seam, in thousandths of the page (one fewer than the parts).
     pub seams: Vec<u16>,
-    /// A seam the planner could not place exactly. False in this slice.
+    /// A seam the planner could not place at a safe whitespace boundary.
     pub seam_uncertain: bool,
     pub failed: Option<PartFailure>,
 }
@@ -233,6 +233,8 @@ pub struct PartFailure {
 
 /// The highest rung number a ladder can have (the store keeps it in a column that holds 0 to 7).
 const MAX_RUNG: usize = 7;
+/// How many bands a truncated scan without OCR is split into.
+const DEFAULT_BAND_PARTS: u8 = 3;
 
 /// The most JSON a merged reading may take; the store's reading column holds at most 256 KB.
 const MAX_STORED_READING_BYTES: usize = 240_000;
@@ -419,13 +421,13 @@ struct Material {
     text_dropped_bytes: usize,
 }
 
-/// The part being read: its slice of the page's text and its band of the picture.
+/// The part being read: its slice of the page's text (when any) and its band of the picture.
 #[derive(Clone)]
 struct CurrentPart {
     /// 1-based.
     index: u8,
     of: u8,
-    text: PageText,
+    text: Option<PageText>,
     /// Where `text.content` begins in the page's text, for the painter's words.
     byte_start: usize,
     crop: Crop,
@@ -766,18 +768,26 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
         }
         if run.parts.is_none() && run.machine.calls_made() == 0 && !run.machine.is_done() {
             if let Some(plan) = plan_page_parts(run.material.as_ref()) {
-                run.parts = Some(PartsCarry {
-                    plan,
-                    index: 0,
-                    done: Vec::new(),
-                    issued_before: 0,
-                    document_calls_left,
-                    injection: Vec::new(),
-                });
-                match self.start_next_part(&mut run) {
-                    Ok(first) => step = first,
-                    Err(_) => {
-                        return self.stop_parts(run, task, ReviewReason::PartFailed);
+                let caps = match self.worker_capabilities().await {
+                    Ok(caps) => caps,
+                    Err(trouble) => {
+                        return PageRun::Interrupted(Box::new(run.into_interruption(trouble)));
+                    }
+                };
+                if caps.render_bands {
+                    run.parts = Some(PartsCarry {
+                        plan,
+                        index: 0,
+                        done: Vec::new(),
+                        issued_before: 0,
+                        document_calls_left,
+                        injection: Vec::new(),
+                    });
+                    match self.start_next_part(&mut run) {
+                        Ok(first) => step = first,
+                        Err(_) => {
+                            return self.stop_parts(run, task, ReviewReason::PartFailed);
+                        }
                     }
                 }
             }
@@ -836,6 +846,62 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
 
             let plan = match step {
                 Step::Done(outcome) => {
+                    if run.parts.is_none()
+                        && matches!(
+                            outcome,
+                            PageOutcome::NeedsReview {
+                                reason: ReviewReason::TooLong,
+                                ..
+                            }
+                        )
+                        && !has_words(run.material.as_ref())
+                    {
+                        let caps = match self.worker_capabilities().await {
+                            Ok(caps) => caps,
+                            Err(trouble) => {
+                                return PageRun::Interrupted(Box::new(run.into_interruption(trouble)));
+                            }
+                        };
+                        if caps.render_bands && caps.page_bands {
+                            let bands = match self
+                                .worker
+                                .page_bands(task.file.clone(), task.page, DEFAULT_BAND_PARTS)
+                                .await
+                            {
+                                Ok(bands) => bands,
+                                Err(error) => {
+                                    return PageRun::Interrupted(Box::new(
+                                        run.into_interruption(Trouble::worker(error)),
+                                    ));
+                                }
+                            };
+                            let pairs: Vec<(u16, u16)> = bands
+                                .bands()
+                                .iter()
+                                .map(|crop| (crop.top(), crop.bottom()))
+                                .collect();
+                            if let Some(plan) = plan_bands(&pairs, bands.seam_uncertain()) {
+                                let issued_before = run.machine.attempts_issued();
+                                run.parts = Some(PartsCarry {
+                                    plan,
+                                    index: 0,
+                                    done: Vec::new(),
+                                    issued_before,
+                                    document_calls_left,
+                                    injection: run.injection.clone(),
+                                });
+                                match self.start_next_part(&mut run) {
+                                    Ok(next) => {
+                                        step = next;
+                                        continue;
+                                    }
+                                    Err(_) => {
+                                        return self.stop_parts(run, task, ReviewReason::PartFailed);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     return PageRun::Finished(Box::new(self.finish(run, task, outcome)));
                 }
                 Step::Call(plan) => plan,
@@ -857,9 +923,9 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
         }
     }
 
-    /// Remembers the part to read next: its slice of the text and its band of the picture.
+    /// Remembers the part to read next: its slice of the text (when any) and its band of the picture.
     fn load_part(&self, run: &mut Run) -> Result<(), Trouble> {
-        let part = {
+        let (part, band_only) = {
             let parts = run
                 .parts
                 .as_ref()
@@ -867,43 +933,49 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
             let index = parts.index + 1;
             let index = u8::try_from(index)
                 .map_err(|_| Trouble::worker_said("a page has more parts than a plan can hold"))?;
-            parts
+            let part = parts
                 .plan
                 .part(index)
                 .ok_or_else(|| Trouble::worker_said("a part is not in the plan"))?
-                .clone()
+                .clone();
+            (part, parts.plan.is_band_only())
         };
-        let material = run
-            .material
-            .as_ref()
-            .ok_or_else(|| Trouble::worker_said("a part was loaded before its page was read"))?;
-        let text = material
-            .text
-            .as_ref()
-            .ok_or_else(|| Trouble::worker_said("a page without text cannot be split"))?;
-        {
-            let parts = run
-                .parts
-                .as_ref()
-                .ok_or_else(|| Trouble::worker_said("a part was loaded without a plan"))?;
-            // A plan made in this run is trusted; only a stored one is checked against the page.
-            if run.parts_stored && !plan_covers_page(&parts.plan, &text.content) {
-                return Err(Trouble::worker_said("a stored plan does not cover its page"));
-            }
-        }
-        let content = text
-            .content
-            .get(part.byte_start()..part.byte_end())
-            .ok_or_else(|| Trouble::worker_said("a part's text is not on its page"))?;
         let crop = Crop::new(part.top(), part.bottom())
             .map_err(|_| Trouble::worker_said("a part's band is outside its page"))?;
+        let part_text = if band_only {
+            None
+        } else {
+            let material = run
+                .material
+                .as_ref()
+                .ok_or_else(|| Trouble::worker_said("a part was loaded before its page was read"))?;
+            let text = material
+                .text
+                .as_ref()
+                .ok_or_else(|| Trouble::worker_said("a page without text cannot be split"))?;
+            {
+                let parts = run
+                    .parts
+                    .as_ref()
+                    .ok_or_else(|| Trouble::worker_said("a part was loaded without a plan"))?;
+                // A plan made in this run is trusted; only a stored one is checked against the page.
+                if run.parts_stored && !plan_covers_page(&parts.plan, &text.content) {
+                    return Err(Trouble::worker_said("a stored plan does not cover its page"));
+                }
+            }
+            let content = text
+                .content
+                .get(part.byte_start()..part.byte_end())
+                .ok_or_else(|| Trouble::worker_said("a part's text is not on its page"))?;
+            Some(PageText {
+                source: text.source,
+                content: content.to_string(),
+            })
+        };
         run.part = Some(CurrentPart {
             index: part.index(),
             of: part.of(),
-            text: PageText {
-                source: text.source,
-                content: content.to_string(),
-            },
+            text: part_text,
             byte_start: part.byte_start(),
             crop,
         });
@@ -1101,15 +1173,19 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
                 }),
                 Some(part),
             ) => {
-                let spans = redact::redact(&part.text.content).spans;
-                let window = PartWindow {
-                    text: &part.text,
-                    byte_start: part.byte_start,
-                    crop: part.crop,
-                };
-                WorkerMasker::prepare_part(&*self.worker, &image, content, &window, &spans)
-                    .await
-                    .ok()
+                if let Some(part_text) = part.text.as_ref() {
+                    let spans = redact::redact(&part_text.content).spans;
+                    let window = PartWindow {
+                        text: part_text,
+                        byte_start: part.byte_start,
+                        crop: part.crop,
+                    };
+                    WorkerMasker::prepare_part(&*self.worker, &image, content, &window, &spans)
+                        .await
+                        .ok()
+                } else {
+                    None
+                }
             }
             (
                 Some(Material {
@@ -1157,7 +1233,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
             of: task.of,
             image: Some(image),
             text: match &part {
-                Some(part) => Some(part.text.clone()),
+                Some(part) => part.text.clone(),
                 None => material.text.clone(),
             },
             part: part.as_ref().map(|part| PartRef {
@@ -1479,6 +1555,18 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
         })
     }
 
+    async fn worker_capabilities(&self) -> Result<WorkerCapabilities, Trouble> {
+        match self.worker.capabilities().await {
+            Ok(caps) => Ok(caps),
+            Err(
+                ProcessError::NotAvailable
+                | ProcessError::BadResponse(_)
+                | ProcessError::Unexpected { status: 404 },
+            ) => Ok(WorkerCapabilities::default()),
+            Err(other) => Err(Trouble::worker(other)),
+        }
+    }
+
     async fn layer(&self, task: &PageTask, words: bool) -> Result<PageContent, Trouble> {
         let mut pages = self
             .worker
@@ -1650,7 +1738,8 @@ fn keep_merged_draft(run: &mut Run) -> Result<MergedDraft, DraftStop> {
         read.push((origin.clone(), stored.reading, confidence));
     }
     let readings: Vec<PageReading> = read.iter().map(|(_, reading, _)| reading.clone()).collect();
-    let merged = merge_parts(&readings).map_err(|_| DraftStop::NoReading)?;
+    let merged =
+        merge_parts_with_seam(&readings, carry.plan.seam_uncertain()).map_err(|_| DraftStop::NoReading)?;
     if !reading_fits_store(&merged.reading) {
         return Err(DraftStop::TooLarge);
     }
@@ -1737,6 +1826,14 @@ fn plan_covers_page(plan: &PartsPlan, text: &str) -> bool {
             .all(|pair| only_space(pair[0].byte_end(), pair[1].byte_start()))
 }
 
+/// Whether the page has any words to plan from.
+fn has_words(material: Option<&Material>) -> bool {
+    material
+        .and_then(|m| m.content.as_ref())
+        .and_then(PageContent::words)
+        .is_some_and(|words| !words.is_empty())
+}
+
 /// Splits the page from its words and text; `None` when it is not dense enough or the words
 /// do not allow it.
 fn plan_page_parts(material: Option<&Material>) -> Option<PartsPlan> {
@@ -1760,7 +1857,7 @@ fn plan_page_parts(material: Option<&Material>) -> Option<PartsPlan> {
 fn view_of<'a>(task: &PageTask, material: &'a Material, part: Option<&'a CurrentPart>) -> View<'a> {
     match part {
         Some(part) => View {
-            text: Some(&part.text),
+            text: part.text.as_ref(),
             trust: material.trust,
             whole_document: false,
         },
@@ -1798,12 +1895,8 @@ fn evidence_of(parts: Option<&PartsCarry>) -> Option<PartsEvidence> {
     Some(PartsEvidence {
         planned: u8::try_from(plan.parts().len()).unwrap_or(u8::MAX),
         read: u8::try_from(read).unwrap_or(u8::MAX),
-        seams: plan
-            .parts()
-            .split_last()
-            .map(|(_, rest)| rest.iter().map(Part::bottom).collect())
-            .unwrap_or_default(),
-        seam_uncertain: false,
+        seams: plan.seams(),
+        seam_uncertain: plan.seam_uncertain(),
         failed: parts
             .done
             .last()

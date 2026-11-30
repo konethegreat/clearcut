@@ -2561,3 +2561,137 @@ async fn a_kept_reading_from_a_rung_outside_the_ladder_is_refused_when_read_back
     value["last"]["rung"] = json!(8);
     assert!(serde_json::from_value::<Carry>(value).is_err());
 }
+
+#[tokio::test]
+async fn an_old_worker_without_band_capabilities_reads_whole_pages() {
+    let provider = FakeProvider::scripted(vec![answer(&part_reading())]);
+    let base = long_worker(1_203, 1);
+    let worker = Arc::new(
+        Arc::try_unwrap(base)
+            .unwrap_or_else(|_| panic!("unique FakeWorker"))
+            .with_capabilities(Ok(clearcut_docproc::WorkerCapabilities {
+                render_bands: false,
+                page_bands: false,
+            })),
+    );
+    let result = read(&provider, &worker, &trusted_page()).await;
+    assert_eq!(read_outcome(&result), (0, 1, ConfidenceBasis::TextConfirmed));
+    assert_eq!(provider.call_count(), 1);
+    assert_eq!(result.parts, None);
+}
+
+fn scan_part_reading(desc: &str, total: &str) -> PageReading {
+    let mut r = clean_reading();
+    r.lines = vec![ReadLine {
+        description: desc.into(),
+        quantity: "1".into(),
+        unit_price: total.into(),
+        line_total: total.into(),
+        tax: ReadTax::Standard,
+    }];
+    r
+}
+
+#[tokio::test]
+async fn a_truncated_scan_without_ocr_splits_into_bands_and_accepts_uncertain_seam_when_lines_are_distinct() {
+    let cut = |output_tokens| {
+        Err(ProviderError::Truncated {
+            usage: Usage {
+                input_tokens: 6_000,
+                output_tokens,
+                ..Usage::default()
+            },
+        })
+    };
+    let part1 = scan_part_reading("Item A", "5000.00");
+    let part2 = scan_part_reading("Item B", "5000.00");
+    let part3 = scan_part_reading("Item C", "5000.00");
+    let provider = FakeProvider::scripted(vec![
+        cut(16_000),
+        cut(32_000),
+        answer(&part1),
+        answer(&part2),
+        answer(&part3),
+    ]);
+    let bands = clearcut_docproc::PageBands::new(
+        vec![
+            clearcut_docproc::Crop::new(0, 333).unwrap(),
+            clearcut_docproc::Crop::new(333, 667).unwrap(),
+            clearcut_docproc::Crop::new(667, 1_000).unwrap(),
+        ],
+        true,
+    )
+    .unwrap();
+    let worker = Arc::new(
+        FakeWorker::scripted(vec![])
+            .with_renders(renders(4))
+            .with_bands(vec![Ok(bands)]),
+    );
+    let result = read(
+        &provider,
+        &worker,
+        &task(ReadRoute::ImageOnly, PageTextSource::None),
+    )
+    .await;
+    assert_eq!(read_outcome(&result), (0, 3, ConfidenceBasis::ArithmeticOnly));
+    assert_eq!(worker.band_calls().len(), 1);
+    assert_eq!(
+        result.parts,
+        Some(PartsEvidence {
+            planned: 3,
+            read: 3,
+            seams: vec![333, 667],
+            seam_uncertain: true,
+            failed: None,
+        })
+    );
+    assert_eq!(result.extraction.as_ref().unwrap().lines.len(), 3);
+}
+
+#[tokio::test]
+async fn a_truncated_scan_with_uncertain_seam_and_contradicting_line_goes_to_review() {
+    let cut = |output_tokens| {
+        Err(ProviderError::Truncated {
+            usage: Usage {
+                input_tokens: 6_000,
+                output_tokens,
+                ..Usage::default()
+            },
+        })
+    };
+    let part1 = scan_part_reading("Item A", "5000.00");
+    let part2 = scan_part_reading("  item   a ", "6000.00");
+    let part3 = scan_part_reading("Item C", "4000.00");
+    let provider = FakeProvider::scripted(vec![
+        cut(16_000),
+        cut(32_000),
+        answer(&part1),
+        answer(&part2),
+        answer(&part3),
+    ]);
+    let bands = clearcut_docproc::PageBands::new(
+        vec![
+            clearcut_docproc::Crop::new(0, 333).unwrap(),
+            clearcut_docproc::Crop::new(333, 667).unwrap(),
+            clearcut_docproc::Crop::new(667, 1_000).unwrap(),
+        ],
+        true,
+    )
+    .unwrap();
+    let worker = Arc::new(
+        FakeWorker::scripted(vec![])
+            .with_renders(renders(4))
+            .with_bands(vec![Ok(bands)]),
+    );
+    let result = read(
+        &provider,
+        &worker,
+        &task(ReadRoute::ImageOnly, PageTextSource::None),
+    )
+    .await;
+    assert_eq!(review_outcome(&result).0, ReviewReason::PartConflict);
+    assert!(result
+        .parts
+        .as_ref()
+        .is_some_and(|evidence| evidence.seam_uncertain));
+}

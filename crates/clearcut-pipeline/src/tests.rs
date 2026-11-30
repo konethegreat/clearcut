@@ -770,6 +770,12 @@ struct CancelsDuringInspect {
 }
 
 impl DocumentProcessor for CancelsDuringInspect {
+    fn capabilities(
+        &self,
+    ) -> impl Future<Output = Result<clearcut_docproc::WorkerCapabilities, ProcessError>> + Send {
+        self.inner.capabilities()
+    }
+
     fn inspect(&self, document: Bytes) -> impl Future<Output = Result<Inspection, ProcessError>> + Send {
         let (store, tenant, job, inner) = (self.store.clone(), self.tenant, self.job, self.inner.clone());
         async move {
@@ -803,6 +809,15 @@ impl DocumentProcessor for CancelsDuringInspect {
         options: RenderOptions,
     ) -> impl Future<Output = Result<RenderedPage, ProcessError>> + Send {
         self.inner.render_page(document, page, options)
+    }
+
+    fn page_bands(
+        &self,
+        document: Bytes,
+        page: NonZeroU32,
+        parts: u8,
+    ) -> impl Future<Output = Result<clearcut_docproc::PageBands, ProcessError>> + Send {
+        self.inner.page_bands(document, page, parts)
     }
 
     fn mask_image(
@@ -1217,6 +1232,12 @@ struct WatchesProgress {
 }
 
 impl DocumentProcessor for WatchesProgress {
+    fn capabilities(
+        &self,
+    ) -> impl Future<Output = Result<clearcut_docproc::WorkerCapabilities, ProcessError>> + Send {
+        self.inner.capabilities()
+    }
+
     fn inspect(&self, document: Bytes) -> impl Future<Output = Result<Inspection, ProcessError>> + Send {
         self.inner.inspect(document)
     }
@@ -1248,6 +1269,15 @@ impl DocumentProcessor for WatchesProgress {
         options: RenderOptions,
     ) -> impl Future<Output = Result<RenderedPage, ProcessError>> + Send {
         self.inner.render_page(document, page, options)
+    }
+
+    fn page_bands(
+        &self,
+        document: Bytes,
+        page: NonZeroU32,
+        parts: u8,
+    ) -> impl Future<Output = Result<clearcut_docproc::PageBands, ProcessError>> + Send {
+        self.inner.page_bands(document, page, parts)
     }
 
     fn mask_image(

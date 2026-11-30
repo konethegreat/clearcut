@@ -8,7 +8,7 @@ Work through phases in order, one small reviewed pull request per task. Follow `
 - [x] Update `README.md` alpha status and quick-start summary to match `docs/LAUNCH.md` (reflecting that ingestion, narration, and multi-format export are built while gold-set scoring and e-invoicing remain open).
 
 ## Phase 2: Long-Invoice Completeness and Pipeline Hardening
-- [ ] Design and implement Slice B.2 (scans without OCR: whitespace bands, capability negotiation, and uncertain seams) per `docs/superpowers/specs/2026-11-03-long-invoice-completeness-design.md` with tests across `clearcut-core`, `clearcut-docproc`, and `services/worker`.
+- [x] Design and implement Slice B.2 (scans without OCR: whitespace bands, capability negotiation, and uncertain seams) per `docs/superpowers/specs/2026-11-03-long-invoice-completeness-design.md` with tests across `clearcut-core`, `clearcut-docproc`, and `services/worker`.
 - [ ] Implement per-call `model_calls` logging as each provider call completes in `clearcut-router` / `clearcut-pipeline` so a mid-page crash does not under-count tenant spend (`docs/LAUNCH.md` section 5).
 - [ ] Add row-level locking in `clearcut-store` `erase_document` to prevent races with concurrent `enqueue_job` or identical-byte re-upload, plus an orphan-file sweep for failed deletions (`docs/LAUNCH.md` section 5).
 - [ ] Design and implement Slice C (bounded document-level repair round) per `docs/superpowers/specs/2026-11-03-long-invoice-completeness-design.md` with deterministic tests in `clearcut-pipeline`.

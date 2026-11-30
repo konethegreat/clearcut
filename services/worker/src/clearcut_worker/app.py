@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
+from .bands import DEFAULT_BAND_PARTS, MAX_BAND_PARTS, MIN_BAND_PARTS, PageBands
 from .config import Settings
 from .images import DEFAULT_MAX_EDGE, MAX_EDGE_LIMIT, EncodedImage, ImageTooLarge
 from .inspect import (
@@ -46,6 +47,7 @@ from .inspect import (
     Unreadable,
 )
 from .isolation import (
+    bands_isolated,
     inspect_isolated,
     mask_isolated,
     ocr_isolated,
@@ -77,6 +79,9 @@ TextReader = Callable[..., list[PageContent]]
 
 # Draws a page: (bytes, page, dpi=, fmt=, max_edge=, max_pages=, timeout_seconds=) -> the picture.
 Renderer = Callable[..., EncodedImage]
+
+# Finds whitespace bands: (bytes, page, parts=, dpi=, max_pages=, timeout_seconds=) -> PageBands.
+BandFinder = Callable[..., PageBands]
 
 # Paints boxes black on a picture: (bytes, boxes, fmt=, max_edge=, timeout_seconds=) -> the picture.
 Masker = Callable[..., EncodedImage]
@@ -131,6 +136,17 @@ class PageOut(BaseModel):
 
 class TextResponse(BaseModel):
     pages: list[PageOut]
+
+
+class BandOut(BaseModel):
+    top: int
+    bottom: int
+
+
+class BandsResponse(BaseModel):
+    page: int
+    bands: list[BandOut]
+    seam_uncertain: bool
 
 
 # The biggest picture the masker will be given (the pictures the worker draws are far smaller).
@@ -196,6 +212,7 @@ def create_app(
     inspector: Inspector = inspect_isolated,
     text_reader: TextReader = text_isolated,
     renderer: Renderer = render_isolated,
+    band_finder: BandFinder = bands_isolated,
     ocr_engine: OcrEngine | None = None,
     ocr_reader: OcrReader = ocr_isolated,
     masker: Masker = mask_isolated,
@@ -263,7 +280,7 @@ def create_app(
         log.error("unexpected %s", type(error).__name__)
         return JSONResponse({"error": "internal error"}, status_code=500)
 
-    capabilities = ["inspect", "text", "render", "mask"] + (
+    capabilities = ["inspect", "text", "render", "render_bands", "page_bands", "mask"] + (
         ["ocr"] if ocr_engine is not None else []
     )
 
@@ -369,6 +386,33 @@ def create_app(
         except InspectError as error:
             raise _refusal(error, settings) from None
         return _image_response(image)
+
+    @app.post("/v1/bands", dependencies=[Depends(require_token)])
+    async def bands(
+        request: Request,
+        page: Annotated[int, Query(ge=1)] = 1,
+        parts: Annotated[int, Query(ge=MIN_BAND_PARTS, le=MAX_BAND_PARTS)] = DEFAULT_BAND_PARTS,
+        dpi: Annotated[int, Query(ge=MIN_DPI, le=MAX_DPI)] = DEFAULT_DPI,
+    ) -> BandsResponse:
+        data = await _read_body(request, settings.max_request_bytes)
+        request.state.body_bytes = len(data)
+        try:
+            found = await run_in_threadpool(
+                band_finder,
+                data,
+                page,
+                parts=parts,
+                dpi=dpi,
+                max_pages=settings.max_pages,
+                timeout_seconds=settings.timeout_seconds,
+            )
+        except InspectError as error:
+            raise _refusal(error, settings) from None
+        return BandsResponse(
+            page=found.page,
+            bands=[BandOut(top=b.top, bottom=b.bottom) for b in found.bands],
+            seam_uncertain=found.seam_uncertain,
+        )
 
     @app.post("/v1/mask", dependencies=[Depends(require_token)])
     async def mask(

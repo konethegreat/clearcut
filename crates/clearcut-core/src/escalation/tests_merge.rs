@@ -125,3 +125,22 @@ fn a_conflict_is_named_once() {
     let merged = merge_parts(&[first, second, third]).unwrap();
     assert_eq!(merged.conflicts, vec!["recipient/vat_number", "invoice_date"]);
 }
+
+#[test]
+fn an_uncertain_seam_flags_a_line_appearing_in_two_parts_with_different_values() {
+    let first = page(vec![line("Widget A", "100.00")]);
+    let second = page(vec![line("  widget   a ", "120.00")]);
+    let certain = super::merge::merge_parts_with_seam(&[first.clone(), second.clone()], false).unwrap();
+    assert!(certain.conflicts.is_empty());
+
+    let uncertain = super::merge::merge_parts_with_seam(&[first, second], true).unwrap();
+    assert_eq!(uncertain.conflicts, vec!["seam/line_conflict"]);
+}
+
+#[test]
+fn an_uncertain_seam_allows_distinct_lines_without_conflict() {
+    let first = page(vec![line("Widget A", "100.00")]);
+    let second = page(vec![line("Widget B", "200.00")]);
+    let uncertain = super::merge::merge_parts_with_seam(&[first, second], true).unwrap();
+    assert!(uncertain.conflicts.is_empty());
+}

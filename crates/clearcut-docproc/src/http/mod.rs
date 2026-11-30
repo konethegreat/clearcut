@@ -23,8 +23,11 @@
 mod wire;
 
 use crate::page::RenderedPage;
-use crate::request::{ImageFormat, MaskBox, PageRange, RenderOptions, MAX_BOXES};
-use crate::{DocumentKind, DocumentProblem, DocumentProcessor, Inspection, PageContent, ProcessError};
+use crate::request::{Crop, ImageFormat, MaskBox, PageRange, RenderOptions, MAX_BOXES};
+use crate::{
+    DocumentKind, DocumentProblem, DocumentProcessor, Inspection, PageBands, PageContent, ProcessError,
+    WorkerCapabilities,
+};
 use base64::Engine as _;
 use bytes::Bytes;
 use clearcut_provider::ImageType;
@@ -175,9 +178,34 @@ impl HttpWorker {
         }
         Ok((headers, body))
     }
+
+    async fn send_get(&self, url: Url, limit: usize) -> Result<Vec<u8>, ProcessError> {
+        let response = self
+            .client
+            .get(url)
+            .timeout(self.timeout)
+            .send()
+            .await
+            .map_err(classify)?;
+        let status = response.status().as_u16();
+        let read_up_to = if status == 200 { limit } else { MAX_RESPONSE_BYTES };
+        let (body, complete) = read_limited(response, read_up_to).await?;
+        if status != 200 {
+            return Err(map_status(status, &body));
+        }
+        if !complete {
+            return Err(ProcessError::BadResponse("the answer was too large"));
+        }
+        Ok(body)
+    }
 }
 
 impl DocumentProcessor for HttpWorker {
+    async fn capabilities(&self) -> Result<WorkerCapabilities, ProcessError> {
+        let body = self.send_get(self.url("health"), MAX_RESPONSE_BYTES).await?;
+        parse_capabilities(&body)
+    }
+
     async fn inspect(&self, document: Bytes) -> Result<Inspection, ProcessError> {
         let (_, body) = self
             .send(
@@ -255,6 +283,25 @@ impl DocumentProcessor for HttpWorker {
             )
             .await?;
         picture(&headers, body, options.format(), options.max_edge())
+    }
+
+    async fn page_bands(
+        &self,
+        document: Bytes,
+        page: NonZeroU32,
+        parts: u8,
+    ) -> Result<PageBands, ProcessError> {
+        if !(PageBands::MIN_PARTS..=PageBands::MAX_PARTS).contains(&usize::from(parts)) {
+            return Err(ProcessError::Unexpected { status: 400 });
+        }
+        let mut url = self.url("v1/bands");
+        url.query_pairs_mut()
+            .append_pair("page", &page.get().to_string())
+            .append_pair("parts", &parts.to_string());
+        let (_, body) = self
+            .send(url, "application/octet-stream", document, MAX_RESPONSE_BYTES)
+            .await?;
+        parse_bands(&body, page, parts)
     }
 
     async fn mask_image(
@@ -343,6 +390,53 @@ fn parse_inspection(body: &[u8]) -> Result<Inspection, ProcessError> {
         return Err(ProcessError::BadResponse("inconsistent text layer"));
     }
     Ok(inspection)
+}
+
+#[derive(Deserialize)]
+struct HealthWire {
+    #[serde(default)]
+    capabilities: Vec<String>,
+}
+
+fn parse_capabilities(body: &[u8]) -> Result<WorkerCapabilities, ProcessError> {
+    let wire: HealthWire =
+        serde_json::from_slice(body).map_err(|_| ProcessError::BadResponse("not the expected shape"))?;
+    Ok(WorkerCapabilities {
+        render_bands: wire.capabilities.iter().any(|c| c == "render_bands"),
+        page_bands: wire.capabilities.iter().any(|c| c == "page_bands"),
+    })
+}
+
+#[derive(Deserialize)]
+struct BandWire {
+    top: u16,
+    bottom: u16,
+}
+
+#[derive(Deserialize)]
+struct BandsWire {
+    page: u32,
+    bands: Vec<BandWire>,
+    seam_uncertain: bool,
+}
+
+fn parse_bands(
+    body: &[u8],
+    expected_page: NonZeroU32,
+    expected_parts: u8,
+) -> Result<PageBands, ProcessError> {
+    let wire: BandsWire =
+        serde_json::from_slice(body).map_err(|_| ProcessError::BadResponse("not the expected shape"))?;
+    if wire.page != expected_page.get() || wire.bands.len() != usize::from(expected_parts) {
+        return Err(ProcessError::BadResponse("not the bands that were asked for"));
+    }
+    let crops = wire
+        .bands
+        .into_iter()
+        .map(|band| Crop::new(band.top, band.bottom))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| ProcessError::BadResponse("invalid band range"))?;
+    PageBands::new(crops, wire.seam_uncertain).map_err(|_| ProcessError::BadResponse("invalid band coverage"))
 }
 
 /// A picture answer: its kind from `Content-Type`, its size from the two size headers, and

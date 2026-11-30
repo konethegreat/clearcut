@@ -38,8 +38,8 @@ mod tests_policy;
 mod tests_reader;
 
 pub use assess::{assess, Assessment, ReadingEvidence, TextCheck, Verdict};
-pub use merge::{merge_parts, MergeError, Merged};
-pub use parts::{plan_parts, Part, PartsPlan, PositionedWord};
+pub use merge::{merge_parts, merge_parts_with_seam, MergeError, Merged};
+pub use parts::{plan_bands, plan_parts, Part, PartsPlan, PositionedWord};
 pub(crate) use policy::plain_model_id;
 pub use policy::{Picture, RouterPolicy, Rung};
 pub use reader::{CallKind, CallPlan, Outcome, PageOutcome, PageReader, Step};
