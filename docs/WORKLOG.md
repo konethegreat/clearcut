@@ -7,7 +7,7 @@ _Newest first. Append an entry for each working session. Written by Kone Tshivhi
 - **The `Audit` workflow failed on `main` for every run since 2026-11-20** on a new RustSec advisory, not on anything this repository changed: RUSTSEC-2026-0592, "Stack overflow in `Url::origin()` on nested `blob:` URLs", against `url` 2.5.8. The audit found 1 vulnerability and exited 1, which also marked every open Dependabot bump red because `rust` runs `cargo audit`.
 - Pinned `url` to 2.5.9 (first patched version) in `Cargo.lock` with `cargo update -p url --precise 2.5.9`; `form_urlencoded` moved 1.2.2 to 1.2.3 with it. No source change and no new direct dependency: `url` is transitive, and `.cargo/audit.toml` exceptions were not touched because a patched release exists.
 - **Tests:** `cargo test -j 2` across the ten crates without `sqlx::test` passes, 230 tests. The seven crates that need a database (`admin`, `intake`, `jobs`, `keys`, `pipeline`, `server`, `store`) fail locally only because `DATABASE_URL` is not set; they run against the `postgres:17` service in `ci.yml` and in `audit.yml`.
-**Next**: after this lands, rebase the six open Dependabot PRs (#157 to #162) so their `rust` job runs against the patched lockfile. The `chrono` unmaintained warning (RUSTSEC-2026-0543) stays an allowed warning and does not fail the audit.
+**Next**: the six Dependabot PRs were rebased onto this and merged the same day: zip 9.8.2 (#157), clap 4.6.10 (#158), bytes 1.12.2 (#159), rust_xlsxwriter 0.104.0 (#160), zeroize 1.9.2 (#161) and @types/node 26.6.11 (#162). The `chrono` unmaintained warning (RUSTSEC-2026-0543) stays an allowed warning and does not fail the audit.
 
 ## 2026-11-05 (part 86): a page that stops keeps what its parts read
 **Done**
