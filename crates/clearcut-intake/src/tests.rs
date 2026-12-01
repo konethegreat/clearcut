@@ -1043,3 +1043,85 @@ async fn retention_of_a_document_that_is_already_gone_is_not_found(pool: PgPool)
         Err(IntakeError::Database(clearcut_store::Error::DocumentNotFound))
     ));
 }
+
+#[derive(Clone)]
+struct FailDeleteObjects {
+    inner: LocalDisk,
+    fail_delete: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ObjectStore for FailDeleteObjects {
+    type Reader = <LocalDisk as ObjectStore>::Reader;
+
+    async fn put<R: tokio::io::AsyncRead + Send + Unpin>(
+        &self,
+        tenant: Uuid,
+        body: R,
+        limits: clearcut_objects::PutLimits,
+    ) -> clearcut_objects::Result<clearcut_objects::StoredObject> {
+        self.inner.put(tenant, body, limits).await
+    }
+
+    async fn open(&self, key: &ObjectKey) -> clearcut_objects::Result<Self::Reader> {
+        self.inner.open(key).await
+    }
+
+    async fn exists(&self, key: &ObjectKey) -> clearcut_objects::Result<bool> {
+        self.inner.exists(key).await
+    }
+
+    async fn delete(&self, key: &ObjectKey) -> clearcut_objects::Result<()> {
+        if self.fail_delete.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(clearcut_objects::Error::Io(std::io::Error::other(
+                "injected delete failure",
+            )));
+        }
+        self.inner.delete(key).await
+    }
+}
+
+#[sqlx::test(migrator = "clearcut_store::MIGRATOR")]
+async fn failed_erase_deletion_is_recovered_by_sweep_orphan(pool: PgPool) {
+    let f = fixture(&pool, 1_000_000).await;
+    let fail_delete = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let objects = FailDeleteObjects {
+        inner: LocalDisk::new(f.dir.path()),
+        fail_delete: std::sync::Arc::clone(&fail_delete),
+    };
+    let intake = Intake::new(
+        f.store.clone(),
+        objects,
+        Limits {
+            max_upload_bytes: 1_000_000,
+            tenant_quota_bytes: u64::MAX,
+        },
+    );
+    let uploaded = intake
+        .upload(&f.writer, upload(PDF, "application/pdf", Some("a.pdf")))
+        .await
+        .unwrap();
+    let file = f.store.document_file(f.tenant, uploaded.document).await.unwrap();
+    sqlx::query("update jobs set state = 'succeeded', finished_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let err = intake.erase(&f.writer, uploaded.document).await.unwrap_err();
+    assert!(matches!(err, IntakeError::Storage(_)));
+    assert_eq!(count(&pool, "select count(*) from documents").await, 0);
+    assert_eq!(
+        stored_files(&f.dir),
+        1,
+        "file remains on disk after delete failure"
+    );
+    let pending = f.store.pending_orphan_objects(10).await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].attempts, 1);
+
+    // Storage recovers; sweep_orphan deletes the file and clears the orphan record.
+    fail_delete.store(false, std::sync::atomic::Ordering::SeqCst);
+    let outcome = intake.sweep_orphan(f.tenant, &file.storage_key).await.unwrap();
+    assert_eq!(outcome, clearcut_store::OrphanCleanupOutcome::Deleted);
+    assert_eq!(stored_files(&f.dir), 0);
+    assert!(f.store.pending_orphan_objects(10).await.unwrap().is_empty());
+}

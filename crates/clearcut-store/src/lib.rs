@@ -29,6 +29,8 @@ pub mod jobs;
 pub use jobs::{ClaimedJob, EnqueuedJob, FailureResult, Heartbeat, Job, LeaseToken, NewJob};
 pub mod keys;
 pub mod model_calls;
+pub mod orphans;
+pub use orphans::{OrphanCleanupError, OrphanCleanupOutcome, OrphanObject};
 pub mod page_readings;
 pub mod page_reads;
 pub mod register;

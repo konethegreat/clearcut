@@ -1,5 +1,6 @@
 // Written by Kone Tshivhinda & Claude
 mod local_env;
+mod orphan_sweep;
 mod retention;
 mod runner;
 
@@ -179,6 +180,8 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+
+    orphan_sweep::start(sweep_intake.clone(), store.clone(), stopped.clone());
 
     match retention_days {
         Some(days) => {

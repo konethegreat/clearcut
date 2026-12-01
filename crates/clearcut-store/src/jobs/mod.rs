@@ -148,6 +148,16 @@ impl Store {
     /// [`Error::DocumentNotFound`]. `actor` is who asked, for the audit log.
     pub async fn enqueue_job(&self, tenant: TenantId, new: &NewJob, actor: &Value) -> Result<EnqueuedJob> {
         let mut tx = self.begin(tenant).await?;
+        // Lock the document row FOR KEY SHARE so concurrent erase_document serializes cleanly.
+        let doc_exists: Option<Uuid> =
+            sqlx::query_scalar("select id from documents where tenant_id = $1 and id = $2 for key share")
+                .bind(tenant.0)
+                .bind(new.document.0)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if doc_exists.is_none() {
+            return Err(Error::DocumentNotFound);
+        }
         // A job can finish between the insert and the lookup; try again if so.
         for _ in 0..3 {
             let inserted: std::result::Result<Option<Uuid>, sqlx::Error> = sqlx::query_scalar(

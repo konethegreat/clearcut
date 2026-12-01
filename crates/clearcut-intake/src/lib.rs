@@ -246,6 +246,7 @@ pub struct Limits {
 }
 
 /// Accepts uploads.
+#[derive(Clone)]
 pub struct Intake<O> {
     store: Store,
     objects: O,
@@ -379,6 +380,10 @@ impl<O: ObjectStore> Intake<O> {
                 if stored.created {
                     if let Err(error) = self.objects.delete(&stored.key).await {
                         tracing::warn!(%error, "a refused upload's file could not be removed");
+                        let _ = self
+                            .store
+                            .mark_orphan_object_failed(tenant, stored.key.as_str(), &error.to_string())
+                            .await;
                     }
                 }
                 return Err(IntakeError::QuotaExceeded {
@@ -513,11 +518,27 @@ impl<O: ObjectStore> Intake<O> {
                 clearcut_store::Error::DocumentBusy => IntakeError::Busy,
                 other => other.into(),
             })?;
-        if self.store.storage_key_in_use(tenant, &file.storage_key).await? {
-            return Ok(());
+        self.sweep_orphan(tenant, &file.storage_key).await.map(|_| ())
+    }
+
+    /// Attempts to delete an orphan object for `tenant` if no document of the
+    /// tenant still references `storage_key`. Keeps the orphan record on failure
+    /// so a later sweep can retry.
+    pub async fn sweep_orphan(
+        &self,
+        tenant: TenantId,
+        storage_key: &str,
+    ) -> Result<clearcut_store::OrphanCleanupOutcome, IntakeError> {
+        let key = ObjectKey::parse(storage_key).map_err(IntakeError::Storage)?;
+        match self
+            .store
+            .cleanup_orphan_object(tenant, storage_key, || self.objects.delete(&key))
+            .await
+        {
+            Ok(outcome) => Ok(outcome),
+            Err(clearcut_store::OrphanCleanupError::Database(err)) => Err(err.into()),
+            Err(clearcut_store::OrphanCleanupError::Delete(err)) => Err(IntakeError::Storage(err)),
         }
-        let key = ObjectKey::parse(&file.storage_key).map_err(IntakeError::Storage)?;
-        self.objects.delete(&key).await.map_err(IntakeError::Storage)
     }
 
     fn too_large(&self) -> IntakeError {

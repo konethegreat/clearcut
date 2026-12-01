@@ -983,6 +983,67 @@ async fn only_the_application_role_may_call_erase_document(pool: PgPool) {
     assert!(can_app);
 }
 
+#[sqlx::test]
+async fn concurrent_erase_and_enqueue_job_serialize_cleanly(pool: PgPool) {
+    let tenant = Store::new(pool.clone()).create_tenant("Acme").await.unwrap();
+    let store = app_store(&pool).await;
+    let actor = json!({ "type": "test" });
+
+    for seed in 10u8..16u8 {
+        let doc = store.add_document(tenant, &new_document(seed)).await.unwrap().id;
+        let new_job = NewJob::new(doc, clearcut_core::jobs::JobKind::ProcessDocument);
+        let (erase_res, enqueue_res) = tokio::join!(
+            store.erase_document(tenant, doc),
+            store.enqueue_job(tenant, &new_job, &actor)
+        );
+        match (erase_res, enqueue_res) {
+            (Ok(()), Err(Error::DocumentNotFound)) => {
+                assert!(matches!(
+                    store.document_info(tenant, doc).await,
+                    Err(Error::DocumentNotFound)
+                ));
+                assert!(store.jobs_for_document(tenant, doc).await.unwrap().is_empty());
+            }
+            (Err(Error::DocumentBusy), Ok(enqueued)) => {
+                assert!(store.document_info(tenant, doc).await.is_ok());
+                let jobs = store.jobs_for_document(tenant, doc).await.unwrap();
+                assert_eq!(jobs.len(), 1);
+                assert_eq!(jobs[0].id, enqueued.id);
+            }
+            other => panic!("unexpected concurrent outcome: {other:?}"),
+        }
+    }
+}
+
+#[sqlx::test]
+async fn concurrent_erase_and_identical_reupload_serialize_cleanly(pool: PgPool) {
+    let tenant = Store::new(pool.clone()).create_tenant("Acme").await.unwrap();
+    let store = app_store(&pool).await;
+
+    for seed in 20u8..26u8 {
+        let new_doc = new_document(seed);
+        let original = store.add_document(tenant, &new_doc).await.unwrap().id;
+        let (erase_res, upload_res) = tokio::join!(
+            store.erase_document(tenant, original),
+            store.add_document(tenant, &new_doc)
+        );
+        erase_res.unwrap();
+        let uploaded = upload_res.unwrap();
+        if uploaded.duplicate {
+            // Re-upload ran before erase_document; both saw the original and then erase removed it.
+            assert_eq!(uploaded.id, original);
+            assert!(matches!(
+                store.document_info(tenant, original).await,
+                Err(Error::DocumentNotFound)
+            ));
+        } else {
+            // erase_document ran first; re-upload created a fresh document row.
+            assert_ne!(uploaded.id, original);
+            assert!(store.document_info(tenant, uploaded.id).await.is_ok());
+        }
+    }
+}
+
 // ---------- API keys (ADR-0007) ----------
 
 fn new_key(name: &str, scopes: &[Scope]) -> NewApiKey {
