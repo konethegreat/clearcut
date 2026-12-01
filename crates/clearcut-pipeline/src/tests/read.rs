@@ -2471,3 +2471,59 @@ fn the_audit_counts_only_pages_whose_text_was_dropped() {
     ];
     assert_eq!(text_dropped_pages(&ended), 1);
 }
+
+#[sqlx::test(migrator = "clearcut_store::MIGRATOR")]
+async fn a_mid_page_crash_persists_completed_calls_to_model_calls_and_counts_tenant_spend(pool: PgPool) {
+    struct CrashOnSecondCallProvider {
+        first: FakeProvider,
+        second_started: Arc<tokio::sync::Notify>,
+    }
+
+    impl ModelProvider for CrashOnSecondCallProvider {
+        async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, ProviderError> {
+            if self.first.call_count() == 0 {
+                return self.first.complete(request).await;
+            }
+            self.second_started.notify_one();
+            std::future::pending::<()>().await;
+            unreachable!()
+        }
+    }
+
+    let w = world(&pool).await;
+    let worker = worker_for(&[PAGE_ONE]);
+    let second_started = Arc::new(tokio::sync::Notify::new());
+    let provider = Arc::new(CrashOnSecondCallProvider {
+        first: FakeProvider::scripted(vec![answer(HAIKU, &wrong_total())]),
+        second_started: second_started.clone(),
+    });
+    let doc = w.document(FILE).await;
+    let job = w.enqueue(doc).await;
+
+    let handler = w
+        .handler(&worker, PipelineConfig::default())
+        .with_models(provider, settings());
+    let runner = Runner::new(w.store.clone(), handler, fast());
+    let handle = tokio::spawn(async move {
+        let _ = runner.run_once().await;
+    });
+
+    second_started.notified().await;
+    handle.abort();
+    let _ = handle.await;
+
+    let calls = w.calls(doc).await;
+    assert_eq!(calls.len(), 1, "call 1 must be persisted before call 2 starts");
+    assert_eq!(calls[0].0, "escalated");
+    assert_eq!(calls[0].1.as_deref(), Some("totals_mismatch"));
+    assert!(calls[0].2 > 0);
+
+    let spend = w.store.document_spend(w.tenant, doc).await.unwrap();
+    assert_eq!(spend.calls, 1);
+    assert_eq!(
+        spend.cost,
+        Cost::from_nano_rand(u64::try_from(calls[0].2).unwrap())
+    );
+    assert_eq!(w.month_spend().await, spend.cost);
+    let _ = job;
+}

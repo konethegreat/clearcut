@@ -73,6 +73,7 @@ use parts::{PartDone, PartsCarry, EXTRA_CALLS_PER_PART};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -192,6 +193,26 @@ pub struct CallRecord {
     pub elapsed: Duration,
     pub request_id: Option<String>,
     pub label: CallLabel,
+}
+
+/// Why recording a call to the caller's call log failed.
+#[derive(Debug, Clone)]
+pub struct CallSinkError {
+    pub failure: FailureKind,
+    pub message: String,
+}
+
+/// Records each call as soon as it ends, so a crash mid-page does not lose what was spent.
+pub trait CallSink: Send + Sync {
+    fn record_call(&self, record: &CallRecord) -> impl Future<Output = Result<(), CallSinkError>> + Send;
+}
+
+struct NoCallSink;
+
+impl CallSink for NoCallSink {
+    async fn record_call(&self, _record: &CallRecord) -> Result<(), CallSinkError> {
+        Ok(())
+    }
 }
 
 /// Why a budget stopped the page.
@@ -600,25 +621,6 @@ impl Run {
         }
     }
 
-    /// A call that was not made, or not sent.
-    fn record_unsent(&mut self, plan: &CallPlan, manifest: Option<PackManifest>, label: CallLabel) {
-        self.calls.push(CallRecord {
-            attempt: plan.attempt,
-            rung: plan.rung,
-            model: plan.model.clone(),
-            effort: plan.effort,
-            picture: plan.picture,
-            kind: plan.kind,
-            prompt_version: prompt_version(),
-            manifest,
-            usage: TokenUsage::default(),
-            cost: Cost::ZERO,
-            elapsed: Duration::ZERO,
-            request_id: None,
-            label,
-        });
-    }
-
     /// The interruption a run gives when the service fails.
     fn into_interruption(mut self, trouble: Trouble) -> Interruption {
         if let Some(parts) = self.parts.as_mut() {
@@ -655,7 +657,8 @@ impl Run {
 }
 
 /// A request that was sent: what it held, the most it could have cost, and how long it took.
-struct Sent {
+struct Sent<'a> {
+    plan: &'a CallPlan,
     manifest: PackManifest,
     worst: Cost,
     elapsed: Duration,
@@ -707,6 +710,20 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
         budget: &mut BudgetCheck,
         document_calls_left: u32,
         resume: Option<Carry>,
+    ) -> PageRun {
+        self.read_page_with_sink(task, budget, document_calls_left, resume, &NoCallSink)
+            .await
+    }
+
+    /// Reads one page, calling `sink` as each call completes so a crash mid-page does not lose
+    /// what was already spent.
+    pub async fn read_page_with_sink<S: CallSink>(
+        &self,
+        task: &PageTask,
+        budget: &mut BudgetCheck,
+        document_calls_left: u32,
+        resume: Option<Carry>,
+        sink: &S,
     ) -> PageRun {
         let (machine, mut step, best, last, parts) = match resume {
             Some(carry) => {
@@ -816,7 +833,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
 
         loop {
             if run.parts.is_some() {
-                let done = match self.read_part(&mut run, task, budget, step).await {
+                let done = match self.read_part(&mut run, task, budget, step, sink).await {
                     Ok(done) => done,
                     Err(trouble) => {
                         return PageRun::Interrupted(Box::new(run.into_interruption(trouble)));
@@ -907,7 +924,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
                 }
                 Step::Call(plan) => plan,
             };
-            match self.attempt(&mut run, task, &plan, budget).await {
+            match self.attempt(&mut run, task, &plan, budget, sink).await {
                 Ok(attempted) => {
                     step = run.machine.on_outcome(attempted.outcome);
                     if let Some(kept) = attempted.kept {
@@ -1008,12 +1025,13 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
     }
 
     /// Reads one part to its end. The part is done when its own machine has nothing to do.
-    async fn read_part(
+    async fn read_part<S: CallSink>(
         &self,
         run: &mut Run,
         task: &PageTask,
         budget: &mut BudgetCheck,
         mut step: Step,
+        sink: &S,
     ) -> Result<PartDone, Trouble> {
         loop {
             let plan = match step {
@@ -1041,7 +1059,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
                 }
                 Step::Call(plan) => plan,
             };
-            let attempted = self.attempt(run, task, &plan, budget).await?;
+            let attempted = self.attempt(run, task, &plan, budget, sink).await?;
             step = run.machine.on_outcome(attempted.outcome);
             if let Some(kept) = attempted.kept {
                 if run.machine.best_attempt() == Some(kept.attempt) {
@@ -1142,12 +1160,13 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
     }
 
     /// Makes one planned call and says what came of it.
-    async fn attempt(
+    async fn attempt<S: CallSink>(
         &self,
         run: &mut Run,
         task: &PageTask,
         plan: &CallPlan,
         budget: &mut BudgetCheck,
+        sink: &S,
     ) -> Result<Attempted, Trouble> {
         if run.material.is_none() {
             run.material = Some(self.fetch_material(task).await?);
@@ -1247,11 +1266,19 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
         let pack = match build_pack(&settings, &input, &task.context, report.as_ref(), masker) {
             Ok(pack) => pack,
             Err(PackError::CannotBeSentSafely(_)) => {
-                run.record_unsent(plan, None, CallLabel::NotSent(ReviewReason::CannotBeSentSafely));
+                self.record_unsent(
+                    run,
+                    sink,
+                    plan,
+                    None,
+                    CallLabel::NotSent(ReviewReason::CannotBeSentSafely),
+                )
+                .await?;
                 return Attempted::just(Outcome::CannotBeSentSafely);
             }
             Err(_) => {
-                run.record_unsent(plan, None, CallLabel::Rejected);
+                self.record_unsent(run, sink, plan, None, CallLabel::Rejected)
+                    .await?;
                 return Attempted::just(Outcome::Rejected);
             }
         };
@@ -1278,7 +1305,14 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
                 .saturating_add(estimate.page_input_tokens)
                 .saturating_add(u64::from(estimate.max_output_tokens));
             if wanted > limit {
-                run.record_unsent(plan, Some(manifest), CallLabel::NotSent(ReviewReason::TooLong));
+                self.record_unsent(
+                    run,
+                    sink,
+                    plan,
+                    Some(manifest),
+                    CallLabel::NotSent(ReviewReason::TooLong),
+                )
+                .await?;
                 return Attempted::just(Outcome::InputTooLarge);
             }
         }
@@ -1290,17 +1324,32 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
             Ok(worst) => worst,
             Err(_) => {
                 run.budget_stop = Some(BudgetStop::NoPrice);
-                run.record_unsent(plan, Some(manifest), CallLabel::NotSent(ReviewReason::Budget));
+                self.record_unsent(
+                    run,
+                    sink,
+                    plan,
+                    Some(manifest),
+                    CallLabel::NotSent(ReviewReason::Budget),
+                )
+                .await?;
                 return Attempted::just(Outcome::BudgetRefused);
             }
         };
         if let Err(scope) = budget.check(worst) {
             run.budget_stop = Some(BudgetStop::Scope(scope));
-            run.record_unsent(plan, Some(manifest), CallLabel::NotSent(ReviewReason::Budget));
+            self.record_unsent(
+                run,
+                sink,
+                plan,
+                Some(manifest),
+                CallLabel::NotSent(ReviewReason::Budget),
+            )
+            .await?;
             return Attempted::just(Outcome::BudgetRefused);
         }
 
         let sent = Sent {
+            plan,
             manifest,
             worst,
             elapsed: Duration::ZERO,
@@ -1313,21 +1362,72 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
         };
 
         match result {
-            Ok(response) => self.on_response(run, task, plan, budget, sent, response),
-            Err(error) => self.on_error(run, plan, budget, sent, error),
+            Ok(response) => self.on_response(run, task, budget, sent, response, sink).await,
+            Err(error) => self.on_error(run, budget, sent, error, sink).await,
         }
     }
 
+    /// Persists a call record via `sink` immediately and appends it to `run.calls`.
+    async fn record_call<S: CallSink>(
+        &self,
+        run: &mut Run,
+        sink: &S,
+        record: CallRecord,
+    ) -> Result<(), Trouble> {
+        if let Err(err) = sink.record_call(&record).await {
+            return Err(Trouble {
+                failure: err.failure,
+                message: err.message,
+                retry_after: None,
+                key_rejected: false,
+            });
+        }
+        run.calls.push(record);
+        Ok(())
+    }
+
+    /// A call that was not made, or not sent.
+    async fn record_unsent<S: CallSink>(
+        &self,
+        run: &mut Run,
+        sink: &S,
+        plan: &CallPlan,
+        manifest: Option<PackManifest>,
+        label: CallLabel,
+    ) -> Result<(), Trouble> {
+        self.record_call(
+            run,
+            sink,
+            CallRecord {
+                attempt: plan.attempt,
+                rung: plan.rung,
+                model: plan.model.clone(),
+                effort: plan.effort,
+                picture: plan.picture,
+                kind: plan.kind,
+                prompt_version: prompt_version(),
+                manifest,
+                usage: TokenUsage::default(),
+                cost: Cost::ZERO,
+                elapsed: Duration::ZERO,
+                request_id: None,
+                label,
+            },
+        )
+        .await
+    }
+
     /// An answer came back: charge it, and read it.
-    fn on_response(
+    async fn on_response<S: CallSink>(
         &self,
         run: &mut Run,
         task: &PageTask,
-        plan: &CallPlan,
         budget: &mut BudgetCheck,
-        sent: Sent,
+        sent: Sent<'_>,
         response: ModelResponse,
+        sink: &S,
     ) -> Result<Attempted, Trouble> {
+        let plan = sent.plan;
         let (usage, cost) = self.charge(run, budget, plan, response.usage, sent.worst);
         let model = if response.model.is_empty() {
             plan.model.clone()
@@ -1352,7 +1452,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
         let reading: PageReading = match serde_json::from_value(response.output) {
             Ok(reading) => reading,
             Err(_) => {
-                run.calls.push(record);
+                self.record_call(run, sink, record).await?;
                 return Attempted::just(Outcome::InvalidOutput);
             }
         };
@@ -1364,7 +1464,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
             Ok(evaluation) => evaluation,
             Err(Unevaluable) => {
                 record.label = CallLabel::Escalated(EscalationReason::ReadingProblems);
-                run.calls.push(record);
+                self.record_call(run, sink, record).await?;
                 return Attempted::just(Outcome::NotConverted);
             }
         };
@@ -1373,7 +1473,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
             Verdict::Escalate(reason) => CallLabel::Escalated(reason),
             Verdict::Review(reason) => CallLabel::Reviewed(reason),
         };
-        run.calls.push(record);
+        self.record_call(run, sink, record).await?;
         Ok(Attempted {
             outcome: Outcome::Read(evaluation.assessment),
             kept: Some(Kept {
@@ -1386,14 +1486,15 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
     }
 
     /// The provider did not give an answer.
-    fn on_error(
+    async fn on_error<S: CallSink>(
         &self,
         run: &mut Run,
-        plan: &CallPlan,
         budget: &mut BudgetCheck,
-        sent: Sent,
+        sent: Sent<'_>,
         error: ProviderError,
+        sink: &S,
     ) -> Result<Attempted, Trouble> {
+        let plan = sent.plan;
         // Billed failures are charged what they were billed.
         let billed = error.usage();
         let (usage, cost) = match billed {
@@ -1462,7 +1563,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
                     Self::book(run, budget, sent.worst);
                     record.cost = sent.worst;
                 }
-                run.calls.push(record);
+                self.record_call(run, sink, record).await?;
                 return Err(Trouble {
                     failure,
                     message: error.to_string(),
@@ -1471,7 +1572,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
                 });
             }
         };
-        run.calls.push(record);
+        self.record_call(run, sink, record).await?;
         Attempted::just(outcome)
     }
 
