@@ -6,21 +6,20 @@
 //! for each page, in order:
 //!   already ended?  -> skip it (but learn from it what it established)
 //!   stopped midway? -> resume it from its stored carry
-//!   router.read_page(task, budget, calls left, carry)
-//!     finished    -> log the calls, store the reading (or the best draft), learn from it
-//!     interrupted -> log the calls, store the carry, stop the job (the queue retries later)
+//!   router.read_page_with_sink(task, budget, calls left, carry, sink)
+//!     each call   -> logged to model_calls as it completes
+//!     finished    -> store the reading (or the best draft), learn from it
+//!     interrupted -> store the carry, stop the job (the queue retries later)
 //! then the audit, the checkpoint, and the end of the job
 //! ```
 //!
 //! **Money.** A document's spending so far is read from the call log (`model_calls`) when the
 //! stage starts, so it is the same after a restart: the budget a resumed job sees is the one
 //! the first run left. The month's spending is the tenant's calls since the start of the
-//! calendar month in the tenant's time zone. Calls are logged **before** the page is stored:
-//! if the second fails, the page is read again later and the first read is still on the
-//! books. Known limits, recorded in ADR-0018: two documents running at once do not see each
-//! other's spending until it is logged (P2-12's `SpendGate` closes that), and the calls of a
-//! page whose job dies in the middle of it are not logged (a hook per call in the router
-//! would close that).
+//! calendar month in the tenant's time zone. Each call is logged **as it completes** through
+//! the router's [`CallSink`], so a crash mid-page does not lose what was already billed.
+//! Known limits, recorded in ADR-0018: two documents running at once do not see each other's
+//! spending until it is logged (P2-12's `SpendGate` closes that).
 //!
 //! **What the next page is told.** Only what a page that was *read* established (its
 //! currency, invoice number, supplier, whether totals were seen, how many lines): a draft
@@ -42,7 +41,7 @@ use clearcut_core::duplicate::{self, DuplicateKey, EarlierDocument};
 use clearcut_core::escalation::{ConfidenceBasis, PageOutcome};
 use clearcut_core::event::{Confidence, Event};
 use clearcut_core::extraction::{derive_events, Extraction};
-use clearcut_core::jobs::Progress;
+use clearcut_core::jobs::{FailureKind, Progress};
 use clearcut_core::page_read::{PageRead, ROUTING_VERSION};
 use clearcut_core::reading::{ConversionContext, PageReading};
 use clearcut_docproc::DocumentProcessor;
@@ -51,13 +50,16 @@ use clearcut_objects::ObjectStore;
 use clearcut_pack::DocumentContext;
 use clearcut_provider::ModelProvider;
 use clearcut_router::parts::EXTRA_CALLS_PER_PART;
-use clearcut_router::{Carry, PageResult, PageRun, PageTask, PartsEvidence, Router};
+use clearcut_router::{
+    CallRecord, CallSink, CallSinkError, Carry, PageResult, PageRun, PageTask, PartsEvidence, Router,
+};
 use clearcut_store::page_readings::{KeptReading, PageDetails, PageReading as StoredPage, PageState};
-use clearcut_store::{AuditEntry, DocId, Job, TenantId};
+use clearcut_store::{AuditEntry, DocId, Job, Store, TenantId};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 /// The name saved in the checkpoint once every page has ended.
 pub const READ_STAGE: &str = "read";
@@ -208,6 +210,37 @@ pub(crate) fn text_dropped_pages(ended: &[StoredPage]) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
+/// Logs each call to `model_calls` as soon as the router completes it.
+struct StoreCallSink<'a> {
+    store: &'a Store,
+    tenant: TenantId,
+    job: Uuid,
+    document: DocId,
+    page: u32,
+}
+
+impl CallSink for StoreCallSink<'_> {
+    async fn record_call(&self, record: &CallRecord) -> Result<(), CallSinkError> {
+        let row = to_new_model_call(Some(self.job), self.document, self.page, record);
+        self.store
+            .record_model_calls(self.tenant, &[row])
+            .await
+            .map_err(|error| match error {
+                clearcut_store::Error::DocumentNotFound => CallSinkError {
+                    failure: FailureKind::NeedsReview,
+                    message: "the document was not found".to_string(),
+                },
+                other => {
+                    tracing::warn!(error = %other, "the database refused a request to log a model call");
+                    CallSinkError {
+                        failure: FailureKind::Transient,
+                        message: "the database could not complete the request".to_string(),
+                    }
+                }
+            })
+    }
+}
+
 impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineHandler<O, P, M> {
     /// Reads every page of the analysed document with the model router.
     pub(crate) async fn read_pages(
@@ -265,9 +298,19 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
                 config.policy = config.policy.without_models(&names);
             }
             let router = Router::new(models.provider.clone(), self.worker.clone(), config);
-            match router.read_page(&task, &mut budget, calls_left, carry).await {
+            let sink = StoreCallSink {
+                store: &self.store,
+                tenant,
+                job: job.id,
+                document,
+                page,
+            };
+            match router
+                .read_page_with_sink(&task, &mut budget, calls_left, carry, &sink)
+                .await
+            {
                 PageRun::Finished(result) => {
-                    let state = self.save_finished(tenant, document, job, page, &result).await?;
+                    let state = self.save_finished(tenant, document, page, &result).await?;
                     if let (PageState::Read(_), Some(extraction)) = (&state, &result.extraction) {
                         established.absorb(extraction);
                     }
@@ -282,15 +325,7 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
                     }
                 }
                 PageRun::Interrupted(interruption) => {
-                    let calls: Vec<_> = interruption
-                        .calls
-                        .iter()
-                        .map(|record| to_new_model_call(Some(job.id), document, page, record))
-                        .collect();
-                    self.store
-                        .record_model_calls(tenant, &calls)
-                        .await
-                        .map_err(|e| store_failure(&e))?;
+                    // Calls made before the interruption were already logged per call via `sink`.
                     // Keeps the page where it stopped. If the carry cannot be stored the page
                     // is simply read again from the start next time.
                     let details = match &interruption.parts {
@@ -430,25 +465,14 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
         })
     }
 
-    /// Logs a finished page's calls, then stores how it ended. Returns what was stored.
+    /// Stores how a finished page ended (its calls were already logged per call). Returns what was stored.
     async fn save_finished(
         &self,
         tenant: TenantId,
         document: DocId,
-        job: &Job,
         page: u32,
         result: &PageResult,
     ) -> Step<PageState> {
-        let calls: Vec<_> = result
-            .calls
-            .iter()
-            .map(|record| to_new_model_call(Some(job.id), document, page, record))
-            .collect();
-        self.store
-            .record_model_calls(tenant, &calls)
-            .await
-            .map_err(|e| store_failure(&e))?;
-
         let kept = |basis: ConfidenceBasis| -> Option<KeptReading> {
             let (reading, origin) = (result.reading.clone()?, result.reading_from.clone()?);
             Some(KeptReading {

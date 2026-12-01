@@ -2695,3 +2695,141 @@ async fn a_truncated_scan_with_uncertain_seam_and_contradicting_line_goes_to_rev
         .as_ref()
         .is_some_and(|evidence| evidence.seam_uncertain));
 }
+
+#[derive(Clone, Default)]
+struct RecordingSink {
+    calls: Arc<std::sync::Mutex<Vec<CallRecord>>>,
+    fail_after: Option<usize>,
+}
+
+impl CallSink for RecordingSink {
+    async fn record_call(&self, record: &CallRecord) -> Result<(), CallSinkError> {
+        let mut calls = self.calls.lock().unwrap();
+        if self.fail_after.is_some_and(|limit| calls.len() >= limit) {
+            return Err(CallSinkError {
+                failure: FailureKind::Transient,
+                message: "the database could not complete the request".to_string(),
+            });
+        }
+        calls.push(record.clone());
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn per_call_sink_logs_each_call_before_the_next_provider_call_starts() {
+    struct CheckingProvider {
+        inner: FakeProvider,
+        sink_calls: Arc<std::sync::Mutex<Vec<CallRecord>>>,
+        seen_before_second: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl ModelProvider for CheckingProvider {
+        async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, ProviderError> {
+            let n = self.inner.call_count();
+            if n == 1 {
+                let logged = self.sink_calls.lock().unwrap().len();
+                self.seen_before_second
+                    .store(logged, std::sync::atomic::Ordering::SeqCst);
+            }
+            self.inner.complete(request).await
+        }
+    }
+
+    let sink = RecordingSink::default();
+    let seen_before_second = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let provider = Arc::new(CheckingProvider {
+        inner: FakeProvider::scripted(vec![answer(&wrong_total()), answer(&clean_reading())]),
+        sink_calls: sink.calls.clone(),
+        seen_before_second: seen_before_second.clone(),
+    });
+    let worker = worker(PAGE_TEXT, 2);
+    let router = Router::new(provider, worker, config());
+    let result = finished(
+        router
+            .read_page_with_sink(&trusted_page(), &mut budget(), 100, None, &sink)
+            .await,
+    );
+    assert_eq!(result.calls.len(), 2);
+    assert_eq!(
+        seen_before_second.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "call 1 must be persisted to the sink before call 2 starts"
+    );
+    let logged = sink.calls.lock().unwrap();
+    assert_eq!(logged.len(), 2);
+    assert_eq!(
+        logged[0].label,
+        CallLabel::Escalated(EscalationReason::TotalsMismatch)
+    );
+    assert_eq!(logged[1].label, CallLabel::Accepted);
+}
+
+#[tokio::test]
+async fn a_mid_page_crash_keeps_calls_already_logged_to_sink() {
+    struct HangOnSecondProvider {
+        first: FakeProvider,
+        second_started: Arc<tokio::sync::Notify>,
+    }
+
+    impl ModelProvider for HangOnSecondProvider {
+        async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, ProviderError> {
+            if self.first.call_count() == 0 {
+                return self.first.complete(request).await;
+            }
+            self.second_started.notify_one();
+            std::future::pending::<()>().await;
+            unreachable!()
+        }
+    }
+
+    let sink = RecordingSink::default();
+    let second_started = Arc::new(tokio::sync::Notify::new());
+    let provider = Arc::new(HangOnSecondProvider {
+        first: FakeProvider::scripted(vec![answer(&wrong_total())]),
+        second_started: second_started.clone(),
+    });
+    let worker = worker(PAGE_TEXT, 2);
+    let router = Router::new(provider, worker, config());
+    let sink_for_task = sink.clone();
+    let handle = tokio::spawn(async move {
+        router
+            .read_page_with_sink(&trusted_page(), &mut budget(), 100, None, &sink_for_task)
+            .await
+    });
+
+    second_started.notified().await;
+    handle.abort();
+    let _ = handle.await;
+
+    let logged = sink.calls.lock().unwrap();
+    assert_eq!(logged.len(), 1);
+    assert_eq!(
+        logged[0].label,
+        CallLabel::Escalated(EscalationReason::TotalsMismatch)
+    );
+    assert!(logged[0].cost > Cost::ZERO);
+}
+
+#[tokio::test]
+async fn a_failing_call_sink_interrupts_the_page_before_another_call_is_made() {
+    let sink = RecordingSink {
+        calls: Arc::new(std::sync::Mutex::new(Vec::new())),
+        fail_after: Some(0),
+    };
+    let provider = FakeProvider::scripted(vec![answer(&wrong_total()), answer(&clean_reading())]);
+    let worker = worker(PAGE_TEXT, 2);
+    let router = router(&provider, &worker, config());
+    let i = interrupted(
+        router
+            .read_page_with_sink(&trusted_page(), &mut budget(), 100, None, &sink)
+            .await,
+    );
+    assert_eq!(i.failure, FailureKind::Transient);
+    assert_eq!(
+        provider.call_count(),
+        1,
+        "must stop immediately instead of making unlogged provider calls"
+    );
+    assert!(i.calls.is_empty());
+}
