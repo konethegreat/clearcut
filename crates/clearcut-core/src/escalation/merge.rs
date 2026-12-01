@@ -44,6 +44,12 @@ fn take_text(slot: &mut String, later: &str, path: &'static str, conflicts: &mut
 
 /// Merges the parts of one page, in the order they were read.
 pub fn merge_parts(readings: &[PageReading]) -> Result<Merged, MergeError> {
+    merge_parts_with_seam(readings, false)
+}
+
+/// Merges the parts of one page, checking for cross-part line contradictions when
+/// `seam_uncertain` is true (a scan split without safe whitespace seams).
+pub fn merge_parts_with_seam(readings: &[PageReading], seam_uncertain: bool) -> Result<Merged, MergeError> {
     let Some((first, rest)) = readings.split_first() else {
         return Err(MergeError::NoParts);
     };
@@ -110,10 +116,50 @@ pub fn merge_parts(readings: &[PageReading]) -> Result<Merged, MergeError> {
             &mut conflicts,
         );
     }
+    if seam_uncertain && has_seam_contradiction(readings) {
+        conflicts.push("seam/line_conflict");
+    }
     Ok(Merged {
         reading: merged,
         conflicts,
     })
+}
+
+fn normalize_description(text: &str) -> String {
+    text.split_whitespace()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn has_seam_contradiction(readings: &[PageReading]) -> bool {
+    use std::collections::HashMap;
+    let mut seen: HashMap<String, (usize, &str, &str, &str, crate::reading::ReadTax)> = HashMap::new();
+    for (part_idx, reading) in readings.iter().enumerate() {
+        for line in &reading.lines {
+            let key = normalize_description(&line.description);
+            if key.is_empty() {
+                continue;
+            }
+            let values = (
+                part_idx,
+                line.quantity.as_str(),
+                line.unit_price.as_str(),
+                line.line_total.as_str(),
+                line.tax,
+            );
+            if let Some(&(first_part, q, p, t, tax)) = seen.get(&key) {
+                if first_part != part_idx
+                    && (q != values.1 || p != values.2 || t != values.3 || tax != values.4)
+                {
+                    return true;
+                }
+            } else {
+                seen.insert(key, values);
+            }
+        }
+    }
+    false
 }
 
 fn take_party(

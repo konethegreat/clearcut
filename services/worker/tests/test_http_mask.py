@@ -51,7 +51,14 @@ def client() -> TestClient:
 
 
 def test_health_lists_masking_among_the_things_the_worker_can_do(client: TestClient) -> None:
-    assert client.get("/health").json()["capabilities"] == ["inspect", "text", "render", "mask"]
+    assert client.get("/health").json()["capabilities"] == [
+        "inspect",
+        "text",
+        "render",
+        "render_bands",
+        "page_bands",
+        "mask",
+    ]
 
 
 # ---------- authentication ----------

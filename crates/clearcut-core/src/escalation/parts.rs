@@ -96,6 +96,8 @@ pub struct PartsPlan {
     parts: Vec<Part>,
     rows: usize,
     words: usize,
+    #[serde(default)]
+    seam_uncertain: bool,
 }
 
 impl PartsPlan {
@@ -112,6 +114,24 @@ impl PartsPlan {
     /// How many words the plan covers.
     pub fn words(&self) -> usize {
         self.words
+    }
+
+    /// Whether the plan used a fallback without safe whitespace seams.
+    pub fn seam_uncertain(&self) -> bool {
+        self.seam_uncertain
+    }
+
+    /// True when the plan covers picture bands only (a scan without OCR).
+    pub fn is_band_only(&self) -> bool {
+        self.words == 0
+    }
+
+    /// The bottom of each seam, in thousandths of the page.
+    pub fn seams(&self) -> Vec<u16> {
+        self.parts
+            .split_last()
+            .map(|(_, rest)| rest.iter().map(Part::bottom).collect())
+            .unwrap_or_default()
     }
 
     /// The part numbered `index`, if the plan has one.
@@ -146,8 +166,11 @@ impl TryFrom<UncheckedPart> for Part {
         if raw.first_row > raw.last_row {
             return Err("a part's rows are upside down");
         }
-        if raw.words == 0 || raw.byte_start >= raw.byte_end {
-            return Err("a part holds no words");
+        if (raw.words == 0) != (raw.byte_start == 0 && raw.byte_end == 0) {
+            return Err("a part's word count and byte range disagree");
+        }
+        if raw.byte_start > raw.byte_end {
+            return Err("a part's byte range is upside down");
         }
         if raw.top >= raw.bottom || raw.bottom > 1_000 {
             return Err("a part's picture range is outside the page");
@@ -171,6 +194,8 @@ struct UncheckedPlan {
     parts: Vec<Part>,
     rows: usize,
     words: usize,
+    #[serde(default)]
+    seam_uncertain: bool,
 }
 
 impl TryFrom<UncheckedPlan> for PartsPlan {
@@ -181,7 +206,11 @@ impl TryFrom<UncheckedPlan> for PartsPlan {
         if !(2..=MAX_PARTS).contains(&count) {
             return Err("a plan is two to six parts");
         }
-        if raw.rows < count {
+        let band_only = raw.words == 0;
+        if band_only && raw.rows != 0 {
+            return Err("a band-only plan has no rows");
+        }
+        if !band_only && raw.rows < count {
             return Err("a plan has fewer rows than parts");
         }
         let mut next_row = 0usize;
@@ -190,13 +219,22 @@ impl TryFrom<UncheckedPlan> for PartsPlan {
             if u16::from(part.of) != count as u16 || usize::from(part.index) != position + 1 {
                 return Err("a plan's parts are not numbered one to its count in order");
             }
-            if part.first_row != next_row || part.last_row < part.first_row || part.last_row >= raw.rows {
-                return Err("a plan's rows are missing, repeated or out of order");
+            if band_only {
+                if part.words != 0 || part.first_row != 0 || part.last_row != 0 {
+                    return Err("a band-only part holds no words or rows");
+                }
+            } else {
+                if part.words == 0 || part.byte_start >= part.byte_end {
+                    return Err("a part holds no words");
+                }
+                if part.first_row != next_row || part.last_row < part.first_row || part.last_row >= raw.rows {
+                    return Err("a plan's rows are missing, repeated or out of order");
+                }
+                next_row = part.last_row + 1;
+                words = words
+                    .checked_add(part.words)
+                    .ok_or("a plan's words do not add up")?;
             }
-            next_row = part.last_row + 1;
-            words = words
-                .checked_add(part.words)
-                .ok_or("a plan's words do not add up")?;
             if position > 0 {
                 let previous = &raw.parts[position - 1];
                 if previous.byte_end > part.byte_start {
@@ -207,7 +245,7 @@ impl TryFrom<UncheckedPlan> for PartsPlan {
                 }
             }
         }
-        if next_row != raw.rows {
+        if !band_only && next_row != raw.rows {
             return Err("a plan does not end on the page's last row");
         }
         if words != raw.words {
@@ -220,6 +258,7 @@ impl TryFrom<UncheckedPlan> for PartsPlan {
             parts: raw.parts,
             rows: raw.rows,
             words: raw.words,
+            seam_uncertain: raw.seam_uncertain,
         })
     }
 }
@@ -332,6 +371,41 @@ pub fn plan_parts(words: &[PositionedWord], text_len: usize) -> Option<PartsPlan
         parts,
         rows: rows.len(),
         words: words.len(),
+        seam_uncertain: false,
+    })
+    .ok()
+}
+
+/// Builds a band-only plan for a scan without OCR.
+pub fn plan_bands(bands: &[(u16, u16)], seam_uncertain: bool) -> Option<PartsPlan> {
+    let count = bands.len();
+    if !(2..=MAX_PARTS).contains(&count) {
+        return None;
+    }
+    let of = u8::try_from(count).ok()?;
+    let mut parts = Vec::with_capacity(count);
+    for (position, &(top, bottom)) in bands.iter().enumerate() {
+        let index = u8::try_from(position + 1).ok()?;
+        parts.push(
+            Part::try_from(UncheckedPart {
+                index,
+                of,
+                first_row: 0,
+                last_row: 0,
+                words: 0,
+                byte_start: 0,
+                byte_end: 0,
+                top,
+                bottom,
+            })
+            .ok()?,
+        );
+    }
+    PartsPlan::try_from(UncheckedPlan {
+        parts,
+        rows: 0,
+        words: 0,
+        seam_uncertain,
     })
     .ok()
 }

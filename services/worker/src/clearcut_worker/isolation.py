@@ -42,6 +42,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, Protocol, TypeGuard
 
+from .bands import PageBands, find_bands
 from .images import MAX_IMAGE_BYTES, EncodedImage, ImageTooLarge, sniff
 from .inspect import (
     MEDIA_TYPES,
@@ -1068,3 +1069,116 @@ def mask_isolated(
         limits=limits,
     )
     return decode_render_answer(raw, fmt=fmt, max_edge=max_edge, max_bytes=max_bytes, max_pages=1)
+
+
+# ---------------------------------------------------------------------------- bands ----
+
+_MAX_BANDS_ANSWER_BYTES = 4096
+
+
+def _bands_child(
+    conn: AnswerChannel,
+    data: bytes,
+    page: int,
+    parts: int,
+    dpi: float,
+    max_pages: int,
+    timeout_seconds: float,
+) -> None:
+    """What runs in the child: find whitespace bands on one page and send JSON."""
+    deadline = time.monotonic() + timeout_seconds
+    try:
+        try:
+            result = find_bands(
+                data,
+                page,
+                parts=parts,
+                dpi=dpi,
+                max_pages=max_pages,
+                deadline=deadline,
+            )
+            answer: list[object] = [
+                "ok",
+                result.page,
+                [[band.top, band.bottom] for band in result.bands],
+                result.seam_uncertain,
+            ]
+        except TooManyPages:
+            answer = ["error", "TooManyPages"]
+        except PageOutOfRange as error:
+            answer = ["error", "PageOutOfRange", error.pages]
+        except InspectError as error:
+            answer = ["error", type(error).__name__]
+        except BaseException:
+            answer = ["error", "Unreadable"]
+        conn.send_bytes(json.dumps(answer).encode())
+    finally:
+        conn.close()
+
+
+def bands_isolated(
+    data: bytes,
+    page: int,
+    *,
+    parts: int,
+    dpi: float,
+    max_pages: int,
+    timeout_seconds: float,
+    grace_seconds: float = 2.0,
+    target: ChildTarget = _bands_child,
+    limits: ChildLimits | None = DEFAULT_LIMITS,
+    max_answer_bytes: int = _MAX_BANDS_ANSWER_BYTES,
+) -> PageBands:
+    """Finds horizontal whitespace bands on page ``page`` in a child process."""
+    from .bands import Band
+
+    raw = run_in_child(
+        target,
+        (data, page, parts, dpi, max_pages, timeout_seconds),
+        timeout_seconds=timeout_seconds,
+        max_answer_bytes=max_answer_bytes,
+        grace_seconds=grace_seconds,
+        limits=limits,
+    )
+    try:
+        decoded = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise Unreadable from None
+    if not isinstance(decoded, list) or not decoded:
+        raise Unreadable
+    tag = decoded[0]
+    if tag == "error":
+        name = decoded[1] if len(decoded) >= 2 else None
+        if name == "TooManyPages" and len(decoded) == 2:
+            raise TooManyPages(max_pages)
+        if name == "PageOutOfRange" and len(decoded) == 3 and _whole(decoded[2]):
+            raise PageOutOfRange(decoded[2])
+        refusal = _RENDER_REFUSALS.get(name) if isinstance(name, str) else None
+        if refusal is not None and len(decoded) == 2:
+            raise refusal()
+        raise Unreadable
+    if tag != "ok" or len(decoded) != 4:
+        raise Unreadable
+    page_num, raw_bands, seam_uncertain = decoded[1], decoded[2], decoded[3]
+    if not _whole(page_num) or page_num != page or not isinstance(seam_uncertain, bool):
+        raise Unreadable
+    if not isinstance(raw_bands, list) or len(raw_bands) != parts:
+        raise Unreadable
+    bands: list[Band] = []
+    prev_bottom = MIN_PER_MILLE
+    for entry in raw_bands:
+        if (
+            not isinstance(entry, list)
+            or len(entry) != 2
+            or not _whole(entry[0])
+            or not _whole(entry[1])
+        ):
+            raise Unreadable
+        top, bottom = entry[0], entry[1]
+        if top != prev_bottom or top >= bottom or bottom > MAX_PER_MILLE:
+            raise Unreadable
+        bands.append(Band(top=top, bottom=bottom))
+        prev_bottom = bottom
+    if prev_bottom != MAX_PER_MILLE:
+        raise Unreadable
+    return PageBands(page=page_num, bands=bands, seam_uncertain=seam_uncertain)

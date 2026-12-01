@@ -124,6 +124,49 @@ impl Inspection {
     }
 }
 
+/// What the worker says it can do (from `GET /health`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WorkerCapabilities {
+    pub render_bands: bool,
+    pub page_bands: bool,
+}
+
+/// Horizontal bands on a page with no words, as returned by `/v1/bands`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageBands {
+    bands: Vec<Crop>,
+    seam_uncertain: bool,
+}
+
+impl PageBands {
+    pub const MIN_PARTS: usize = 2;
+    pub const MAX_PARTS: usize = 6;
+
+    pub fn new(bands: Vec<Crop>, seam_uncertain: bool) -> Result<Self, InvalidPage> {
+        if !(Self::MIN_PARTS..=Self::MAX_PARTS).contains(&bands.len()) {
+            return Err(InvalidPage::Source);
+        }
+        if bands[0].top() != 0 || bands[bands.len() - 1].bottom() != 1000 {
+            return Err(InvalidPage::Source);
+        }
+        if !bands.windows(2).all(|pair| pair[0].bottom() == pair[1].top()) {
+            return Err(InvalidPage::Source);
+        }
+        Ok(PageBands {
+            bands,
+            seam_uncertain,
+        })
+    }
+
+    pub fn bands(&self) -> &[Crop] {
+        &self.bands
+    }
+
+    pub fn seam_uncertain(&self) -> bool {
+        self.seam_uncertain
+    }
+}
+
 // ------------------------------------------------------------------- errors ----
 
 /// What is wrong with the document itself.
@@ -217,6 +260,9 @@ impl ProcessError {
 /// (`impl Future` in the return position lets implementations write
 /// `async`-style code without boxing; the same style as `ObjectStore`.)
 pub trait DocumentProcessor: Send + Sync + 'static {
+    /// What optional capabilities the worker advertises on `/health`.
+    fn capabilities(&self) -> impl Future<Output = Result<WorkerCapabilities, ProcessError>> + Send;
+
     /// How many pages, and how many of them have a text layer.
     fn inspect(&self, document: Bytes) -> impl Future<Output = Result<Inspection, ProcessError>> + Send;
 
@@ -245,6 +291,14 @@ pub trait DocumentProcessor: Send + Sync + 'static {
         page: NonZeroU32,
         options: RenderOptions,
     ) -> impl Future<Output = Result<RenderedPage, ProcessError>> + Send;
+
+    /// Horizontal whitespace bands on a page with no words.
+    fn page_bands(
+        &self,
+        document: Bytes,
+        page: NonZeroU32,
+        parts: u8,
+    ) -> impl Future<Output = Result<PageBands, ProcessError>> + Send;
 
     /// A PNG or JPEG with `boxes` painted solid black; the result holds nothing but pixels.
     fn mask_image(
@@ -293,20 +347,32 @@ pub struct MaskCall {
     pub max_edge: u16,
 }
 
+/// A call to [`DocumentProcessor::page_bands`], as the fake saw it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BandCall {
+    pub document: Bytes,
+    pub page: NonZeroU32,
+    pub parts: u8,
+}
+
 type Scripted<T> = VecDeque<Result<T, ProcessError>>;
 
 #[derive(Default)]
 struct FakeState {
+    capabilities: Option<Result<WorkerCapabilities, ProcessError>>,
+    capability_calls: usize,
     script: Scripted<Inspection>,
     answerer: Option<Answerer>,
     documents: Vec<Bytes>,
     texts: Scripted<Vec<PageContent>>,
     ocrs: Scripted<PageContent>,
     renders: Scripted<RenderedPage>,
+    bands: Scripted<PageBands>,
     masks: Scripted<RenderedPage>,
     text_calls: Vec<TextCall>,
     ocr_calls: Vec<OcrCall>,
     render_calls: Vec<RenderCall>,
+    band_calls: Vec<BandCall>,
     mask_calls: Vec<MaskCall>,
 }
 
@@ -351,6 +417,12 @@ impl FakeWorker {
         self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Scripts the answers to [`DocumentProcessor::capabilities`].
+    pub fn with_capabilities(self, capabilities: Result<WorkerCapabilities, ProcessError>) -> Self {
+        self.lock().capabilities = Some(capabilities);
+        self
+    }
+
     /// Scripts the answers to [`DocumentProcessor::page_texts`].
     pub fn with_texts(self, answers: Vec<Result<Vec<PageContent>, ProcessError>>) -> Self {
         self.lock().texts = answers.into();
@@ -369,6 +441,12 @@ impl FakeWorker {
         self
     }
 
+    /// Scripts the answers to [`DocumentProcessor::page_bands`].
+    pub fn with_bands(self, answers: Vec<Result<PageBands, ProcessError>>) -> Self {
+        self.lock().bands = answers.into();
+        self
+    }
+
     /// Scripts the answers to [`DocumentProcessor::mask_image`].
     pub fn with_masks(self, answers: Vec<Result<RenderedPage, ProcessError>>) -> Self {
         self.lock().masks = answers.into();
@@ -378,11 +456,17 @@ impl FakeWorker {
     /// How many calls of any kind have been made, answered or not.
     pub fn call_count(&self) -> usize {
         let state = self.lock();
-        state.documents.len()
+        state.capability_calls
+            + state.documents.len()
             + state.text_calls.len()
             + state.ocr_calls.len()
             + state.render_calls.len()
+            + state.band_calls.len()
             + state.mask_calls.len()
+    }
+
+    pub fn capability_calls(&self) -> usize {
+        self.lock().capability_calls
     }
 
     /// Every document received by [`DocumentProcessor::inspect`], in order.
@@ -402,6 +486,10 @@ impl FakeWorker {
         self.lock().render_calls.clone()
     }
 
+    pub fn band_calls(&self) -> Vec<BandCall> {
+        self.lock().band_calls.clone()
+    }
+
     pub fn mask_calls(&self) -> Vec<MaskCall> {
         self.lock().mask_calls.clone()
     }
@@ -414,6 +502,16 @@ fn next<T>(script: &mut Scripted<T>) -> Result<T, ProcessError> {
 }
 
 impl DocumentProcessor for FakeWorker {
+    fn capabilities(&self) -> impl Future<Output = Result<WorkerCapabilities, ProcessError>> + Send {
+        let mut state = self.lock();
+        state.capability_calls += 1;
+        let result = state.capabilities.unwrap_or(Ok(WorkerCapabilities {
+            render_bands: true,
+            page_bands: !state.bands.is_empty(),
+        }));
+        std::future::ready(result)
+    }
+
     fn inspect(&self, document: Bytes) -> impl Future<Output = Result<Inspection, ProcessError>> + Send {
         let result = {
             let mut state = self.lock();
@@ -470,6 +568,21 @@ impl DocumentProcessor for FakeWorker {
             options,
         });
         std::future::ready(next(&mut state.renders))
+    }
+
+    fn page_bands(
+        &self,
+        document: Bytes,
+        page: NonZeroU32,
+        parts: u8,
+    ) -> impl Future<Output = Result<PageBands, ProcessError>> + Send {
+        let mut state = self.lock();
+        state.band_calls.push(BandCall {
+            document,
+            page,
+            parts,
+        });
+        std::future::ready(next(&mut state.bands))
     }
 
     fn mask_image(

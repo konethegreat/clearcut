@@ -632,3 +632,51 @@ async fn the_whole_5xx_range_is_the_workers_failure() {
         );
     }
 }
+
+#[tokio::test]
+async fn capabilities_reads_render_bands_and_page_bands_from_health() {
+    let s = stub(
+        200,
+        r#"{"status":"ok","version":"0.1.0","capabilities":["inspect","render_bands","page_bands"]}"#,
+    )
+    .await;
+    let caps = worker(&s).capabilities().await.unwrap();
+    assert!(caps.render_bands);
+    assert!(caps.page_bands);
+    assert_eq!(s.requests()[0].method, Method::GET);
+    assert_eq!(s.requests()[0].path, "/health");
+
+    let old = stub(200, r#"{"status":"ok","version":"0.1.0"}"#).await;
+    let old_caps = worker(&old).capabilities().await.unwrap();
+    assert!(!old_caps.render_bands);
+    assert!(!old_caps.page_bands);
+}
+
+#[tokio::test]
+async fn page_bands_posts_document_and_validates_band_coverage() {
+    let s = stub(
+        200,
+        r#"{"page":2,"bands":[{"top":0,"bottom":333},{"top":333,"bottom":667},{"top":667,"bottom":1000}],"seam_uncertain":true}"#,
+    )
+    .await;
+    let page = NonZeroU32::new(2).unwrap();
+    let bands = worker(&s)
+        .page_bands(Bytes::from_static(b"%PDF-1.7"), page, 3)
+        .await
+        .unwrap();
+    assert!(bands.seam_uncertain());
+    assert_eq!(bands.bands().len(), 3);
+    assert_eq!(s.requests()[0].path_and_query, "/v1/bands?page=2&parts=3");
+
+    let bad = stub(
+        200,
+        r#"{"page":2,"bands":[{"top":0,"bottom":300},{"top":400,"bottom":1000}],"seam_uncertain":false}"#,
+    )
+    .await;
+    assert!(matches!(
+        worker(&bad)
+            .page_bands(Bytes::from_static(b"%PDF-1.7"), page, 2)
+            .await,
+        Err(ProcessError::BadResponse(_))
+    ));
+}
