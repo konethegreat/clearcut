@@ -507,7 +507,7 @@ impl DocumentProcessor for FakeWorker {
         state.capability_calls += 1;
         let result = state.capabilities.unwrap_or(Ok(WorkerCapabilities {
             render_bands: true,
-            page_bands: true,
+            page_bands: !state.bands.is_empty(),
         }));
         std::future::ready(result)
     }

@@ -855,6 +855,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
                             }
                         )
                         && !has_words(run.material.as_ref())
+                        && run.material.as_ref().is_none_or(|m| m.text.is_none())
                     {
                         let caps = match self.worker_capabilities().await {
                             Ok(caps) => caps,
