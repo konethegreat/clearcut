@@ -1,6 +1,54 @@
 {
   "components": {
     "schemas": {
+      "Coverage": {
+        "description": "Document-level coverage evidence: counts and geometry only, never content.",
+        "properties": {
+          "pages_banded": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pages_needs_review": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pages_read": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pages_seam_uncertain": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pages_text_dropped": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "parts_failed": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "parts_planned": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "parts_read": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "repair_outcome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repair_rounds": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "Currency": {
         "enum": [
           "ZAR",
@@ -1108,6 +1156,9 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "coverage": {
+                      "$ref": "#/components/schemas/Coverage"
+                    },
                     "events": {
                       "type": "integer"
                     },
@@ -1196,7 +1247,7 @@
             }
           }
         },
-        "summary": "A document's status, page count, file name and number of events",
+        "summary": "A document's status, page count, file name, number of events and coverage",
         "x-required-scope": "documents:read"
       }
     },
@@ -1772,10 +1823,16 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "coverage": {
+                      "$ref": "#/components/schemas/Coverage"
+                    },
                     "pages": {
                       "items": {
                         "properties": {
                           "findings": {
+                            "type": "array"
+                          },
+                          "notes": {
                             "type": "array"
                           },
                           "page": {
@@ -1807,7 +1864,7 @@
                 }
               }
             },
-            "description": "Pages"
+            "description": "Pages and coverage"
           },
           "401": {
             "content": {
@@ -1866,7 +1923,7 @@
             }
           }
         },
-        "summary": "The pages waiting for a person, each with the reason it stopped and the reader's best draft",
+        "summary": "The pages waiting for a person, each with the reason it stopped, coverage notes and the reader's best draft",
         "x-required-scope": "documents:read"
       }
     },

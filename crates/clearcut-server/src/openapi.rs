@@ -131,6 +131,25 @@ pub fn document() -> Value {
             }
         }),
     );
+    schemas.insert(
+        "Coverage".to_string(),
+        json!({
+            "description": "Document-level coverage evidence: counts and geometry only, never content.",
+            "type": "object",
+            "properties": {
+                "pages_read": { "type": "integer", "minimum": 0 },
+                "pages_needs_review": { "type": "integer", "minimum": 0 },
+                "pages_banded": { "type": "integer", "minimum": 0 },
+                "parts_planned": { "type": "integer", "minimum": 0 },
+                "parts_read": { "type": "integer", "minimum": 0 },
+                "parts_failed": { "type": "integer", "minimum": 0 },
+                "pages_text_dropped": { "type": "integer", "minimum": 0 },
+                "pages_seam_uncertain": { "type": "integer", "minimum": 0 },
+                "repair_rounds": { "type": "integer", "minimum": 0 },
+                "repair_outcome": { "type": ["string", "null"] }
+            }
+        }),
+    );
 
     let doc = |id: &str| -> Vec<Value> {
         let _ = id;
@@ -170,8 +189,8 @@ pub fn document() -> Value {
                 responses(ok_json("200", "A list", json!({ "type": "object", "properties": { "documents": { "type": "array", "items": { "type": "object" } } } })), &auth)),
         },
         "/v1/documents/{id}": {
-            "get": op("A document's status, page count, file name and number of events", Some("documents:read"), doc("id"), None,
-                responses(ok_json("200", "The document", json!({ "type": "object", "properties": { "id": { "type": "string" }, "status": { "type": "string", "enum": ["received", "processing", "needs_review", "done"] }, "page_count": { "type": ["integer", "null"] }, "original_filename": { "type": "string" }, "events": { "type": "integer" } } })), &with_auth(&[("404", "No such document, or it belongs to another tenant")]))),
+            "get": op("A document's status, page count, file name, number of events and coverage", Some("documents:read"), doc("id"), None,
+                responses(ok_json("200", "The document", json!({ "type": "object", "properties": { "id": { "type": "string" }, "status": { "type": "string", "enum": ["received", "processing", "needs_review", "done"] }, "page_count": { "type": ["integer", "null"] }, "original_filename": { "type": "string" }, "events": { "type": "integer" }, "coverage": { "$ref": "#/components/schemas/Coverage" } } })), &with_auth(&[("404", "No such document, or it belongs to another tenant")]))),
             "delete": op("Erase the document, everything read from it and its file for good (POPIA)", Some("documents:write"), doc("id"), None,
                 responses(json!({ "204": { "description": "Gone" } }), &with_auth(&[("404", "No such document, or it belongs to another tenant"), ("409", "A job is running on it; try again when it has finished")]))),
         },
@@ -204,8 +223,8 @@ pub fn document() -> Value {
             responses(json!({ "200": { "description": "The file", "content": { "application/json": {}, "text/csv": {}, "text/markdown": {}, "text/html": {}, "text/plain": {}, "application/pdf": {}, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}, "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {} } } }), &with_auth(&[("400", "Unknown format"), ("404", "Not found")]))) },
         "/v1/documents/{id}/jobs": { "get": op("What is happening to a document: its jobs, newest first", Some("documents:read"), doc("id"), None,
             responses(ok_json("200", "Jobs", json!({ "type": "object", "properties": { "jobs": { "type": "array", "items": { "type": "object" } } } })), &with_auth(&[("404", "Not found")]))) },
-        "/v1/documents/{id}/review": { "get": op("The pages waiting for a person, each with the reason it stopped and the reader's best draft", Some("documents:read"), doc("id"), None,
-            responses(ok_json("200", "Pages", json!({ "type": "object", "properties": { "pages": { "type": "array", "items": { "type": "object", "properties": { "page": { "type": "integer" }, "reason": { "type": "string" }, "problems": { "type": "array" }, "findings": { "type": "array" }, "reading": { "oneOf": [{ "$ref": "#/components/schemas/PageReading" }, { "type": "null" }] } } } } } })), &with_auth(&[("404", "Not found")]))) },
+        "/v1/documents/{id}/review": { "get": op("The pages waiting for a person, each with the reason it stopped, coverage notes and the reader's best draft", Some("documents:read"), doc("id"), None,
+            responses(ok_json("200", "Pages and coverage", json!({ "type": "object", "properties": { "pages": { "type": "array", "items": { "type": "object", "properties": { "page": { "type": "integer" }, "reason": { "type": "string" }, "problems": { "type": "array" }, "findings": { "type": "array" }, "notes": { "type": "array" }, "reading": { "oneOf": [{ "$ref": "#/components/schemas/PageReading" }, { "type": "null" }] } } } }, "coverage": { "$ref": "#/components/schemas/Coverage" } } })), &with_auth(&[("404", "Not found")]))) },
         "/v1/documents/{id}/pages/{page}/review": { "post": op("A person's reading of a page, checked by the same rules as a model's; if it passes the page is confirmed and the document finished with no model call", Some("documents:write"),
             vec![id_param(), json!({ "name": "page", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } })],
             Some(json!({ "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PageReading" } } } })),

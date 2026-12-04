@@ -994,3 +994,72 @@ async fn replace_page_reading_overwrites_a_finished_page_while_save_still_refuse
     assert_eq!(loaded[0].state, PageState::Read(second));
     assert_eq!(loaded[0].details.notes, repair_details.notes);
 }
+
+#[test]
+fn coverage_from_pages_counts_banded_failed_dropped_and_uncertain_seams() {
+    let pages = vec![
+        PageReading {
+            page: 1,
+            state: PageState::Read(kept(0, 1, ConfidenceBasis::TextConfirmed)),
+            details: PageDetails {
+                notes: json!([
+                    { "type": "parts", "planned": 3, "read": 3, "seams": [333, 667], "seam_uncertain": false }
+                ]),
+                ..PageDetails::default()
+            },
+        },
+        PageReading {
+            page: 2,
+            state: PageState::NeedsReview {
+                reason: ReviewReason::PartFailed,
+                draft: Some(kept(1, 2, ConfidenceBasis::Unresolved)),
+            },
+            details: PageDetails {
+                notes: json!([
+                    { "type": "text_dropped", "bytes": 250_000 },
+                    { "type": "parts", "planned": 4, "read": 2, "seams": [250, 500, 750], "seam_uncertain": true },
+                    { "type": "part_failed", "part": 3, "reason": "too_long" }
+                ]),
+                ..PageDetails::default()
+            },
+        },
+        PageReading {
+            page: 3,
+            state: PageState::Read(kept(0, 1, ConfidenceBasis::TextConfirmed)),
+            details: PageDetails::default(),
+        },
+    ];
+
+    let cov = coverage_from_pages(&pages);
+    assert_eq!(cov.pages_read, 2);
+    assert_eq!(cov.pages_needs_review, 1);
+    assert_eq!(cov.pages_banded, 2);
+    assert_eq!(cov.parts_planned, 7);
+    assert_eq!(cov.parts_read, 5);
+    assert_eq!(cov.parts_failed, 2);
+    assert_eq!(cov.pages_text_dropped, 1);
+    assert_eq!(cov.pages_seam_uncertain, 1);
+    assert_eq!(cov.repair_rounds, 0);
+    assert_eq!(cov.repair_outcome, None);
+}
+
+#[test]
+fn coverage_from_pages_ignores_in_progress_and_clamps_read_to_planned() {
+    let pages = vec![PageReading {
+        page: 1,
+        state: PageState::InProgress { carry: carry() },
+        details: PageDetails {
+            notes: json!([
+                { "type": "parts", "planned": 2, "read": 5, "seams": [500], "seam_uncertain": false }
+            ]),
+            ..PageDetails::default()
+        },
+    }];
+    let cov = coverage_from_pages(&pages);
+    assert_eq!(cov.pages_read, 0);
+    assert_eq!(cov.pages_needs_review, 0);
+    assert_eq!(cov.pages_banded, 1);
+    assert_eq!(cov.parts_planned, 2);
+    assert_eq!(cov.parts_read, 2);
+    assert_eq!(cov.parts_failed, 0);
+}
