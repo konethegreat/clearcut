@@ -2,6 +2,11 @@
 
 _Newest first. Append an entry for each working session. Written by Kone Tshivhinda & Claude._
 
+## 2026-12-04: rmcp 3.10.0+ vs MCP 2026-07-28 stateless spec and Streamable HTTP (P1-06)
+**Done**
+- **ADR (`docs/adr/0025-rmcp-and-mcp-2026-07-28.md`):** Evaluated `rmcp` 3.10.0 / 3.11.0 (already resolved in `Cargo.lock`) against the MCP `2026-07-28` stateless specification (`ProtocolVersion::V_2026_07_28`, `StreamableHttpService` / `StreamableHttpServerConfig`, `Mcp-Method`/`Mcp-Name`/`Mcp-Protocol-Version` headers, MRTR, and `io.modelcontextprotocol/tasks`), documented ClearCut's integration gaps (stale `3.5.1` lower bound in `crates/clearcut-mcp/Cargo.toml`, `P1-05` `Idempotency-Key` prerequisite for stateless retries, single static `CLEARCUT_API_KEY` vs per-request HTTP auth, local `CLEARCUT_MCP_UPLOAD_DIR`/`CLEARCUT_MCP_OUTPUT_DIR` paths, and `wait_for_document` polling), and defined a three-step rollout plan.
+- **Tracking:** Checked off Phase 3 item 1 (`P1-06`) in `docs/agentos/TASKS.md`, appended the verification line to `docs/agentos/REPORT.md`, and added `0025` to `docs/INDEX.md`.
+
 ## 2026-12-04: Slice D coverage evidence for human review
 **Done**
 - **Document coverage counts (`clearcut-store`):** added `Coverage` and `coverage_from_pages` in `crates/clearcut-store/src/page_readings/mod.rs` plus `Store::document_coverage` to compute `pages_read`, `pages_needs_review`, `pages_banded`, `parts_planned`, `parts_read`, `parts_failed`, `pages_text_dropped`, `pages_seam_uncertain`, `repair_rounds`, and `repair_outcome` from stored page notes and `document.repaired` audit rows without exposing document content.
