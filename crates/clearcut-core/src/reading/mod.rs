@@ -260,7 +260,7 @@ pub enum ProblemKind {
 
 /// A value that could not be read exactly. `path` names where
 /// (`lines/2/unit_price`); neither field ever holds text from the document.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadingProblem {
     pub path: String,
     pub kind: ProblemKind,

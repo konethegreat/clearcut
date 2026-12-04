@@ -148,6 +148,7 @@ fn kind_columns(kind: CallKind) -> (&'static str, Option<i16>, Option<&'static s
         }
         CallKind::RetryTruncated => ("retry_truncated", None, None),
         CallKind::RetryInvalid => ("retry_invalid", None, None),
+        CallKind::Repair => ("repair", None, None),
     }
 }
 
@@ -244,6 +245,35 @@ impl Store {
         tx.commit().await?;
         let nano = total.parse::<u64>().unwrap_or(u64::MAX);
         Ok(Cost::from_nano_rand(nano))
+    }
+
+    /// The rung and attempt of the most recent call logged for `page` of `document`, if any.
+    pub async fn last_page_call(
+        &self,
+        tenant: TenantId,
+        document: DocId,
+        page: u32,
+    ) -> Result<Option<(u8, u32)>> {
+        let page =
+            i32::try_from(page).map_err(|_| Error::InvalidModelCall("the page number is too large"))?;
+        let mut tx = self.begin(tenant).await?;
+        let row: Option<(i16, i32)> = sqlx::query_as(
+            "select rung, attempt from model_calls \
+             where tenant_id = $1 and document_id = $2 and page = $3 \
+             order by id desc limit 1",
+        )
+        .bind(tenant.0)
+        .bind(document.0)
+        .bind(page)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(row.map(|(rung, attempt)| {
+            (
+                u8::try_from(rung).unwrap_or(0),
+                u32::try_from(attempt).unwrap_or(0),
+            )
+        }))
     }
 }
 

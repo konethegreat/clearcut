@@ -2527,3 +2527,43 @@ async fn a_mid_page_crash_persists_completed_calls_to_model_calls_and_counts_ten
     assert_eq!(w.month_spend().await, spend.cost);
     let _ = job;
 }
+
+#[sqlx::test(migrator = "clearcut_store::MIGRATOR")]
+async fn slice_c_repairs_a_whole_document_totals_mismatch_once_and_finishes_done(pool: PgPool) {
+    let w = world(&pool).await;
+    let wrong_third_text = "Net R2,000.00 VAT R300.00 Total R2,301.00";
+    let worker = worker_for(&[FIRST_OF_THREE, SECOND_OF_THREE, wrong_third_text]);
+    let mut wrong_third = third_of_three();
+    wrong_third.totals.gross = "2301.00".into();
+
+    // Note: on page 3, the text says R2,301.00 so page-local text check passes; whole-document
+    // assembly sees lines sum to R2,000 + R300 = R2,300 != R2,301 and triggers repair on page 3.
+    let provider = FakeProvider::scripted(vec![
+        answer(HAIKU, &first_of_three()),
+        answer(HAIKU, &second_of_three()),
+        answer(HAIKU, &wrong_third),
+        answer(SONNET, &third_of_three()),
+    ]);
+    let (doc, _job, report) = w.read(&worker, &provider, settings()).await;
+    assert_eq!(
+        report.ended,
+        Ended::Succeeded,
+        "repaired document must finish done"
+    );
+    assert_eq!(provider.call_count(), 4);
+
+    let pages = w.pages(doc).await;
+    assert_eq!(pages.len(), 3);
+    assert!(pages[2].details.notes.as_array().is_some_and(|n| n
+        .iter()
+        .any(|item| item.get("type") == Some(&json!("repair_attempted")))));
+
+    let repaired_audits: i64 = sqlx::query_scalar(
+        "select count(*) from audit_log where document_id = $1 and action = 'document.repaired'",
+    )
+    .bind(doc.0.to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(repaired_audits, 1);
+}

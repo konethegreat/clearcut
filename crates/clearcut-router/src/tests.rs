@@ -2833,3 +2833,28 @@ async fn a_failing_call_sink_interrupts_the_page_before_another_call_is_made() {
     );
     assert!(i.calls.is_empty());
 }
+
+#[tokio::test]
+async fn repair_page_starts_at_requested_rung_with_failure_report_and_repair_kind() {
+    let provider = FakeProvider::scripted(vec![answer_from(SONNET, &clean_reading())]);
+    let worker = worker(PAGE_TEXT, 1);
+    let failure = FailureReport {
+        previous_model: HAIKU.to_string(),
+        problems: Vec::new(),
+        findings: vec![clearcut_core::extraction::Finding::TotalsMismatch {
+            field: clearcut_core::event::TotalField::Gross,
+            stated: clearcut_core::Money::new(115_100, clearcut_core::Currency::Zar),
+            recomputed: clearcut_core::Money::new(115_000, clearcut_core::Currency::Zar),
+        }],
+    };
+    let result = finished(
+        router(&provider, &worker, config())
+            .repair_page(&trusted_page(), 1, 1, &failure, &mut budget(), 100)
+            .await,
+    );
+    assert_eq!(read_outcome(&result), (1, 2, ConfidenceBasis::TextConfirmed));
+    assert_eq!(result.calls.len(), 1);
+    assert_eq!(result.calls[0].kind, CallKind::Repair);
+    assert_eq!(result.calls[0].rung, 1);
+    assert_eq!(result.calls[0].attempt, 2);
+}
