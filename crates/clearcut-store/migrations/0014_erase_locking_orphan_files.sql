@@ -69,6 +69,10 @@ revoke create on schema public from clearcut_eraser;
 revoke all on function due_orphan_files(integer) from public;
 grant execute on function due_orphan_files(integer) to clearcut_app;
 
+-- Grant UPDATE on documents to clearcut_eraser because SELECT ... FOR UPDATE requires it.
+grant update on documents to clearcut_eraser;
+create policy eraser_update on documents for update to clearcut_eraser using (true) with check (true);
+
 -- --------------------------------------------------------- erase_document ----
 create or replace function erase_document(p_tenant uuid, p_document uuid) returns void
     language plpgsql
