@@ -25,6 +25,7 @@
 use crate::anthropic_key::KeyAdmin;
 use crate::documents::Ingest;
 use crate::guard::{ClientAddr, Guard, GuardConfig};
+use crate::idempotency::IdempotencyStore;
 use crate::jobs::JobQueue;
 use crate::rate_limit::RateLimiter;
 use crate::results::Results;
@@ -86,6 +87,7 @@ pub struct AppState {
     results: Option<Arc<dyn Results>>,
     reviews: Option<Arc<dyn Reviews>>,
     keys: Option<Arc<dyn KeyAdmin>>,
+    idempotency: Option<Arc<dyn IdempotencyStore>>,
     rate_limit: Option<Arc<RateLimiter>>,
     guard: Option<Arc<Guard>>,
 }
@@ -99,6 +101,7 @@ impl AppState {
             results: None,
             reviews: None,
             keys: None,
+            idempotency: None,
             rate_limit: None,
             guard: None,
         }
@@ -112,6 +115,7 @@ impl AppState {
             results: None,
             reviews: None,
             keys: None,
+            idempotency: None,
             rate_limit: None,
             guard: None,
         }
@@ -147,6 +151,18 @@ impl AppState {
         self
     }
 
+    /// Turns on `Idempotency-Key` support on mutating endpoints.
+    pub fn with_idempotency(mut self, idempotency: impl IdempotencyStore) -> Self {
+        self.idempotency = Some(Arc::new(idempotency));
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_idempotency_arc(mut self, idempotency: Arc<dyn IdempotencyStore>) -> Self {
+        self.idempotency = Some(idempotency);
+        self
+    }
+
     /// Limits each account to `per_minute` requests a minute, counted after
     /// authentication. Without it no request is refused for asking too often.
     pub fn with_rate_limit(mut self, per_minute: NonZeroU32) -> Self {
@@ -171,6 +187,10 @@ impl AppState {
 
     pub(crate) fn keys(&self) -> Option<&dyn KeyAdmin> {
         self.keys.as_deref()
+    }
+
+    pub(crate) fn idempotency_arc(&self) -> Option<Arc<dyn IdempotencyStore>> {
+        self.idempotency.as_ref().map(Arc::clone)
     }
 
     pub(crate) fn reviews(&self) -> Option<&dyn Reviews> {
@@ -256,6 +276,9 @@ impl FromRequestParts<AppState> for Authed {
     type Rejection = ApiProblem;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiProblem> {
+        if let Some(principal) = parts.extensions.get::<Principal>() {
+            return Ok(Authed(principal.clone()));
+        }
         // The address limits come before the key lookup, so a flood of wrong keys costs a map
         // lookup, not a database one. Without an address (a directly built request in a test,
         // or a transport that cannot say) there is nothing to count against.

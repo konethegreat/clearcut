@@ -25,6 +25,8 @@
 use clearcut_core::auth::{Principal, Scope};
 use clearcut_core::event::{DocumentId as CoreDocumentId, Event};
 
+pub mod idempotency;
+pub use idempotency::{IdempotencyStart, StoredResponse};
 pub mod jobs;
 pub use jobs::{ClaimedJob, EnqueuedJob, FailureResult, Heartbeat, Job, LeaseToken, NewJob};
 pub mod keys;
@@ -127,6 +129,8 @@ pub enum Error {
     /// A model call handed in breaks the rules of its shape.
     #[error("invalid model call: {0}")]
     InvalidModelCall(&'static str),
+    #[error("an idempotency key must be a non-empty printable ASCII string of at most 255 bytes")]
+    InvalidIdempotencyKey,
     #[error("an API key needs a name")]
     BlankName,
     #[error("an API key needs at least one scope")]
