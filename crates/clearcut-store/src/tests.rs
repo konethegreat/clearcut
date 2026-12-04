@@ -983,6 +983,106 @@ async fn only_the_application_role_may_call_erase_document(pool: PgPool) {
     assert!(can_app);
 }
 
+#[sqlx::test]
+async fn concurrent_erase_document_and_enqueue_job_serialize_cleanly(pool: PgPool) {
+    for _ in 0..8 {
+        let (store, tenant, doc) = setup(&pool).await;
+        let store_erase = store.clone();
+        let store_enqueue = store.clone();
+        let actor = json!({ "type": "test" });
+        let new_job = NewJob::new(doc, clearcut_core::jobs::JobKind::ProcessDocument);
+        let (erase_res, enqueue_res) = tokio::join!(
+            store_erase.erase_document(tenant, doc),
+            store_enqueue.enqueue_job(tenant, &new_job, &actor),
+        );
+        match (erase_res, enqueue_res) {
+            (Ok(()), Err(Error::DocumentNotFound)) => {
+                assert_eq!(count(&pool, "select count(*) from documents").await, 0);
+                assert_eq!(count(&pool, "select count(*) from jobs").await, 0);
+            }
+            (Err(Error::DocumentBusy), Ok(_)) => {
+                assert_eq!(count(&pool, "select count(*) from documents").await, 1);
+                assert_eq!(count(&pool, "select count(*) from jobs").await, 1);
+            }
+            other => panic!("unexpected concurrent erase/enqueue outcome: {other:?}"),
+        }
+        // Clean up for next iteration
+        let _ = sqlx::query("delete from orphan_files").execute(&pool).await;
+        let _ = sqlx::query("delete from jobs").execute(&pool).await;
+        let _ = sqlx::query("delete from events").execute(&pool).await;
+        let _ = sqlx::query("delete from documents").execute(&pool).await;
+        let _ = sqlx::query("delete from audit_log").execute(&pool).await;
+        let _ = sqlx::query("delete from tenants").execute(&pool).await;
+    }
+}
+
+#[sqlx::test]
+async fn concurrent_erase_document_and_reupload_serialize_and_clear_orphan(pool: PgPool) {
+    let (store, tenant, doc) = setup(&pool).await;
+    let stored = store.document_file(tenant, doc).await.unwrap();
+    let reupload = NewDocument {
+        original_filename: "reupload.pdf".into(),
+        content_type: stored.content_type,
+        byte_size: i64::try_from(stored.byte_size).unwrap(),
+        sha256: stored.sha256,
+        storage_key: stored.storage_key.clone(),
+        page_count: None,
+    };
+    let store_erase = store.clone();
+    let store_add = store.clone();
+    let (erase_res, add_res) = tokio::join!(
+        store_erase.erase_document(tenant, doc),
+        store_add.add_document_within(tenant, &reupload, u64::MAX),
+    );
+    erase_res.unwrap();
+    let added = add_res.unwrap();
+    if added.duplicate {
+        // Re-upload ran before erase_document; erase_document removed the doc and queued orphan.
+        assert_eq!(count(&pool, "select count(*) from documents").await, 0);
+        assert_eq!(count(&pool, "select count(*) from orphan_files").await, 1);
+    } else {
+        // erase_document ran first; re-upload inserted a fresh doc and cleared orphan_files.
+        assert_eq!(count(&pool, "select count(*) from documents").await, 1);
+        assert_eq!(count(&pool, "select count(*) from orphan_files").await, 0);
+    }
+}
+
+#[sqlx::test]
+async fn orphan_file_failure_backoff_and_reupload_recovery(pool: PgPool) {
+    let (store, tenant, doc) = setup(&pool).await;
+    let stored = store.document_file(tenant, doc).await.unwrap();
+    store.erase_document(tenant, doc).await.unwrap();
+
+    assert_eq!(
+        store.due_orphan_files(100).await.unwrap(),
+        vec![(tenant, stored.storage_key.clone())]
+    );
+
+    // Failing object delete records attempt + error and backs off next_try_at.
+    let failed = store
+        .delete_orphan_file_if_unused(tenant, &stored.storage_key, || async {
+            Err::<(), &str>("disk busy")
+        })
+        .await;
+    assert!(matches!(failed, Err(OrphanDeleteError::Object("disk busy"))));
+    assert!(store.due_orphan_files(100).await.unwrap().is_empty());
+
+    // Once due again, a successful delete clears the orphan_files row.
+    sqlx::query("update orphan_files set next_try_at = now() - interval '1 second'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.due_orphan_files(100).await.unwrap(),
+        vec![(tenant, stored.storage_key.clone())]
+    );
+    store
+        .delete_orphan_file_if_unused(tenant, &stored.storage_key, || async { Ok::<(), &str>(()) })
+        .await
+        .unwrap();
+    assert_eq!(count(&pool, "select count(*) from orphan_files").await, 0);
+}
+
 // ---------- API keys (ADR-0007) ----------
 
 fn new_key(name: &str, scopes: &[Scope]) -> NewApiKey {

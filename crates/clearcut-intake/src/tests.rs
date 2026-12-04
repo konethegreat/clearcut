@@ -1043,3 +1043,123 @@ async fn retention_of_a_document_that_is_already_gone_is_not_found(pool: PgPool)
         Err(IntakeError::Database(clearcut_store::Error::DocumentNotFound))
     ));
 }
+
+// ---------- orphan-file sweep ----------
+
+struct FlakyDeleteStore {
+    inner: LocalDisk,
+    fail_delete: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl clearcut_objects::ObjectStore for FlakyDeleteStore {
+    type Reader = <LocalDisk as clearcut_objects::ObjectStore>::Reader;
+
+    async fn put<R: tokio::io::AsyncRead + Send + Unpin>(
+        &self,
+        tenant: uuid::Uuid,
+        body: R,
+        limits: clearcut_objects::PutLimits,
+    ) -> clearcut_objects::Result<clearcut_objects::StoredObject> {
+        self.inner.put(tenant, body, limits).await
+    }
+
+    async fn open(&self, key: &clearcut_objects::ObjectKey) -> clearcut_objects::Result<Self::Reader> {
+        self.inner.open(key).await
+    }
+
+    async fn exists(&self, key: &clearcut_objects::ObjectKey) -> clearcut_objects::Result<bool> {
+        self.inner.exists(key).await
+    }
+
+    async fn delete(&self, key: &clearcut_objects::ObjectKey) -> clearcut_objects::Result<()> {
+        if self.fail_delete.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(clearcut_objects::Error::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "simulated delete failure",
+            )));
+        }
+        self.inner.delete(key).await
+    }
+}
+
+#[sqlx::test(migrator = "clearcut_store::MIGRATOR")]
+async fn failed_object_deletion_is_cleaned_up_by_orphan_sweep(pool: PgPool) {
+    let f = fixture(&pool, 1_000_000).await;
+    let fail_delete = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let intake = Intake::new(
+        f.store.clone(),
+        FlakyDeleteStore {
+            inner: LocalDisk::new(f.dir.path()),
+            fail_delete: fail_delete.clone(),
+        },
+        Limits {
+            max_upload_bytes: 1_000_000,
+            tenant_quota_bytes: u64::MAX,
+        },
+    );
+    let done = intake
+        .upload(&f.writer, upload(PDF, "application/pdf", Some("a.pdf")))
+        .await
+        .unwrap();
+    settle_and_age(&f, &pool, &done).await;
+
+    let err = intake.erase(&f.writer, done.document).await;
+    assert!(matches!(err, Err(IntakeError::Storage(_))), "{err:?}");
+    assert_eq!(count(&pool, "select count(*) from documents").await, 0);
+    assert_eq!(count(&pool, "select count(*) from orphan_files").await, 1);
+    assert_eq!(stored_files(&f.dir), 1);
+
+    // Recover storage deletion and fast-forward retry time.
+    fail_delete.store(false, std::sync::atomic::Ordering::SeqCst);
+    sqlx::query("update orphan_files set next_try_at = now() - interval '1 second'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let report = intake.sweep_orphan_files(100).await.unwrap();
+    assert_eq!(report.deleted, 1);
+    assert_eq!(report.failed, 0);
+    assert_eq!(count(&pool, "select count(*) from orphan_files").await, 0);
+    assert_eq!(stored_files(&f.dir), 0);
+}
+
+#[sqlx::test(migrator = "clearcut_store::MIGRATOR")]
+async fn orphan_sweep_does_not_delete_file_after_identical_byte_reupload(pool: PgPool) {
+    let f = fixture(&pool, 1_000_000).await;
+    let fail_delete = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let intake = Intake::new(
+        f.store.clone(),
+        FlakyDeleteStore {
+            inner: LocalDisk::new(f.dir.path()),
+            fail_delete: fail_delete.clone(),
+        },
+        Limits {
+            max_upload_bytes: 1_000_000,
+            tenant_quota_bytes: u64::MAX,
+        },
+    );
+    let done = intake
+        .upload(&f.writer, upload(PDF, "application/pdf", Some("a.pdf")))
+        .await
+        .unwrap();
+    settle_and_age(&f, &pool, &done).await;
+
+    assert!(matches!(
+        intake.erase(&f.writer, done.document).await,
+        Err(IntakeError::Storage(_))
+    ));
+    assert_eq!(count(&pool, "select count(*) from orphan_files").await, 1);
+
+    fail_delete.store(false, std::sync::atomic::Ordering::SeqCst);
+    let reuploaded = intake
+        .upload(&f.writer, upload(PDF, "application/pdf", Some("a.pdf")))
+        .await
+        .unwrap();
+    assert!(!reuploaded.duplicate);
+    assert_eq!(count(&pool, "select count(*) from orphan_files").await, 0);
+
+    let report = intake.sweep_orphan_files(100).await.unwrap();
+    assert_eq!(report.deleted, 0);
+    assert_eq!(report.failed, 0);
+    assert_eq!(stored_files(&f.dir), 1);
+}

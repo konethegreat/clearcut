@@ -1,5 +1,6 @@
 // Written by Kone Tshivhinda & Claude
 mod local_env;
+mod orphan_sweep;
 mod retention;
 mod runner;
 
@@ -134,8 +135,9 @@ async fn main() -> ExitCode {
         tenant_quota_bytes,
     };
     let intake = Intake::new(store.clone(), objects.clone(), limits);
-    // The sweep erases through its own Intake: the server's is moved into the app.
+    // The sweeps erase through their own Intake: the server's is moved into the app.
     let sweep_intake = Intake::new(store.clone(), objects.clone(), limits);
+    let orphan_intake = Intake::new(store.clone(), objects.clone(), limits);
 
     let guard = match guard_config(&env) {
         Ok(config) => config,
@@ -187,6 +189,7 @@ async fn main() -> ExitCode {
         }
         None => tracing::info!("retention is off: documents are kept until their account deletes them"),
     }
+    orphan_sweep::start(orphan_intake, stopped.clone());
 
     let addr = env
         .get("CLEARCUT_BIND")

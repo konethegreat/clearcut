@@ -43,6 +43,16 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// An error from [`Store::delete_orphan_file_if_unused`], distinguishing a
+/// database failure from an object-store failure.
+#[derive(Debug, thiserror::Error)]
+pub enum OrphanDeleteError<E> {
+    #[error(transparent)]
+    Store(#[from] Error),
+    #[error("{0}")]
+    Object(E),
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("database error: {0}")]
@@ -429,6 +439,11 @@ impl Store {
                 .fetch_optional(&mut *tx)
                 .await?;
         if let Some(id) = existing {
+            sqlx::query("delete from orphan_files where tenant_id = $1 and storage_key = $2")
+                .bind(tenant.0)
+                .bind(&document.storage_key)
+                .execute(&mut *tx)
+                .await?;
             tx.commit().await?;
             return Ok(AddedDocument {
                 id: DocId(id),
@@ -468,6 +483,11 @@ impl Store {
         .fetch_optional(&mut *tx)
         .await?;
         if let Some(id) = inserted {
+            sqlx::query("delete from orphan_files where tenant_id = $1 and storage_key = $2")
+                .bind(tenant.0)
+                .bind(&document.storage_key)
+                .execute(&mut *tx)
+                .await?;
             tx.commit().await?;
             return Ok(AddedDocument {
                 id: DocId(id),
@@ -480,6 +500,11 @@ impl Store {
                 .bind(&document.sha256[..])
                 .fetch_one(&mut *tx)
                 .await?;
+        sqlx::query("delete from orphan_files where tenant_id = $1 and storage_key = $2")
+            .bind(tenant.0)
+            .bind(&document.storage_key)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(AddedDocument {
             id: DocId(existing),
@@ -829,6 +854,94 @@ impl Store {
                 Err(Error::DocumentBusy)
             }
             Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Orphaned storage keys due for deletion cleanup across all tenants, oldest first.
+    pub async fn due_orphan_files(&self, limit: u16) -> Result<Vec<(TenantId, String)>> {
+        let rows: Vec<(Uuid, String)> =
+            sqlx::query_as("select tenant_id, storage_key from due_orphan_files($1)")
+                .bind(i32::from(limit))
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(tenant, key)| (TenantId(tenant), key))
+            .collect())
+    }
+
+    /// Runs `delete_object` for `storage_key` under the tenant's advisory lock only if no
+    /// document of `tenant` still references `storage_key`. Removes the `orphan_files` row
+    /// on success, or records the failure (incrementing `attempts` and pushing `next_try_at`
+    /// forward) so a later sweep can retry.
+    pub async fn delete_orphan_file_if_unused<F, Fut, E>(
+        &self,
+        tenant: TenantId,
+        storage_key: &str,
+        delete_object: F,
+    ) -> std::result::Result<(), OrphanDeleteError<E>>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = std::result::Result<(), E>>,
+        E: std::fmt::Display,
+    {
+        let mut tx = self.begin(tenant).await?;
+        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(tenant.0.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(Error::from)?;
+
+        let in_use: bool = sqlx::query_scalar(
+            "select exists (select 1 from documents where tenant_id = $1 and storage_key = $2)",
+        )
+        .bind(tenant.0)
+        .bind(storage_key)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+
+        if in_use {
+            sqlx::query("delete from orphan_files where tenant_id = $1 and storage_key = $2")
+                .bind(tenant.0)
+                .bind(storage_key)
+                .execute(&mut *tx)
+                .await
+                .map_err(Error::from)?;
+            tx.commit().await.map_err(Error::from)?;
+            return Ok(());
+        }
+
+        match delete_object().await {
+            Ok(()) => {
+                sqlx::query("delete from orphan_files where tenant_id = $1 and storage_key = $2")
+                    .bind(tenant.0)
+                    .bind(storage_key)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(Error::from)?;
+                tx.commit().await.map_err(Error::from)?;
+                Ok(())
+            }
+            Err(error) => {
+                let message = error.to_string();
+                sqlx::query(
+                    "insert into orphan_files (tenant_id, storage_key, attempts, last_error, next_try_at) \
+                     values ($1, $2, 1, left($3, 500), now() + interval '5 minutes') \
+                     on conflict (tenant_id, storage_key) do update \
+                         set attempts = orphan_files.attempts + 1, \
+                             last_error = left(excluded.last_error, 500), \
+                             next_try_at = now() + (least(orphan_files.attempts + 1, 12) * interval '5 minutes')",
+                )
+                .bind(tenant.0)
+                .bind(storage_key)
+                .bind(&message)
+                .execute(&mut *tx)
+                .await
+                .map_err(Error::from)?;
+                tx.commit().await.map_err(Error::from)?;
+                Err(OrphanDeleteError::Object(error))
+            }
         }
     }
 
