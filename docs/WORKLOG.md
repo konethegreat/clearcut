@@ -2,6 +2,12 @@
 
 _Newest first. Append an entry for each working session. Written by Kone Tshivhinda & Claude._
 
+## 2026-12-04: Slice D coverage evidence for human review
+**Done**
+- **Document coverage counts (`clearcut-store`):** added `Coverage` and `coverage_from_pages` in `crates/clearcut-store/src/page_readings/mod.rs` plus `Store::document_coverage` to compute `pages_read`, `pages_needs_review`, `pages_banded`, `parts_planned`, `parts_read`, `parts_failed`, `pages_text_dropped`, `pages_seam_uncertain`, `repair_rounds`, and `repair_outcome` from stored page notes and `document.repaired` audit rows without exposing document content.
+- **Audit detail (`clearcut-pipeline`):** `document.read` audit entries in `crates/clearcut-pipeline/src/read.rs` now include `pages_banded`, `parts_planned`, `parts_read`, `parts_failed`, `pages_seam_uncertain`, `repair_rounds`, and `repair_outcome` alongside `pages_text_dropped`.
+- **API, OpenAPI, SDK, and review UI (`clearcut-server`, `contracts/openapi.json`, `packages/sdk`):** `GET /v1/documents/{id}` includes `coverage`; `GET /v1/documents/{id}/review` includes per-page `notes` on `WaitingPage` and document `coverage`; `openapi.rs`, `contracts/openapi.json`, and `@clearcut/sdk` (`Coverage`, `DocumentDetail.coverage`, `WaitingPage.notes`) are updated; `crates/clearcut-server/src/web/app.js` renders per-page coverage badges (`Read in N parts`, `Part i of n failed: ...`, `Uncertain seam`, `Read from the picture: text too large`), document-level part/failure summaries, and review copy for `part_conflict`, `part_failed`, and `too_dense`.
+
 ## 2026-11-30: the Audit workflow goes green again (url 2.5.9)
 **Done**
 - **The `Audit` workflow failed on `main` for every run since 2026-11-20** on a new RustSec advisory, not on anything this repository changed: RUSTSEC-2026-0592, "Stack overflow in `Url::origin()` on nested `blob:` URLs", against `url` 2.5.8. The audit found 1 vulnerability and exited 1, which also marked every open Dependabot bump red because `rust` runs `cargo audit`.

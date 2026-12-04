@@ -101,6 +101,78 @@ pub struct PageReading {
     pub details: PageDetails,
 }
 
+/// Document-level coverage evidence (counts and geometry only, never content).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Coverage {
+    /// Pages that ended as `Read`.
+    pub pages_read: u32,
+    /// Pages that ended in `NeedsReview`.
+    pub pages_needs_review: u32,
+    /// Pages that were split into parts.
+    pub pages_banded: u32,
+    /// Total parts planned across banded pages.
+    pub parts_planned: u32,
+    /// Total parts successfully read across banded pages.
+    pub parts_read: u32,
+    /// Total parts that failed across banded pages.
+    pub parts_failed: u32,
+    /// Pages whose text layer exceeded the size limit and was dropped.
+    pub pages_text_dropped: u32,
+    /// Banded pages whose whitespace seams were uncertain.
+    pub pages_seam_uncertain: u32,
+    /// Number of bounded repair rounds executed.
+    pub repair_rounds: u32,
+    /// Outcome of the latest repair round, if one ran.
+    pub repair_outcome: Option<String>,
+}
+
+/// Computes document-level coverage counts from stored page readings (counts only, never content).
+pub fn coverage_from_pages(pages: &[PageReading]) -> Coverage {
+    let mut coverage = Coverage::default();
+    for page in pages {
+        match &page.state {
+            PageState::Read(_) => coverage.pages_read = coverage.pages_read.saturating_add(1),
+            PageState::NeedsReview { .. } => {
+                coverage.pages_needs_review = coverage.pages_needs_review.saturating_add(1);
+            }
+            PageState::InProgress { .. } => {}
+        }
+        let Some(notes) = page.details.notes.as_array() else {
+            continue;
+        };
+        if notes
+            .iter()
+            .any(|note| note.get("type").and_then(Value::as_str) == Some("text_dropped"))
+        {
+            coverage.pages_text_dropped = coverage.pages_text_dropped.saturating_add(1);
+        }
+        if let Some(parts) = notes
+            .iter()
+            .find(|note| note.get("type").and_then(Value::as_str) == Some("parts"))
+        {
+            coverage.pages_banded = coverage.pages_banded.saturating_add(1);
+            let planned = parts
+                .get("planned")
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(0);
+            let read = parts
+                .get("read")
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(0)
+                .min(planned);
+            coverage.parts_planned = coverage.parts_planned.saturating_add(planned);
+            coverage.parts_read = coverage.parts_read.saturating_add(read);
+            coverage.parts_failed = coverage.parts_failed.saturating_add(planned.saturating_sub(read));
+            if parts.get("seam_uncertain").and_then(Value::as_bool) == Some(true) {
+                coverage.pages_seam_uncertain = coverage.pages_seam_uncertain.saturating_add(1);
+            }
+        }
+    }
+    coverage
+}
+
 fn json_size(value: &Value) -> usize {
     serde_json::to_string(value).map_or(usize::MAX, |text| text.len())
 }
@@ -435,6 +507,29 @@ impl Store {
         .await?;
         tx.commit().await?;
         rows.into_iter().map(from_row).collect()
+    }
+
+    /// Coverage evidence for `document` from its stored page readings and repair audit entries.
+    pub async fn document_coverage(&self, tenant: TenantId, document: DocId) -> Result<Coverage> {
+        let pages = self.load_page_readings(tenant, document).await?;
+        let mut coverage = coverage_from_pages(&pages);
+        let mut tx = self.begin(tenant).await?;
+        let repairs: Vec<Value> = sqlx::query_scalar(
+            "select detail from audit_log \
+             where tenant_id = $1 and subject_type = 'document' and subject_id = $2 \
+               and action = 'document.repaired' \
+             order by id desc",
+        )
+        .bind(tenant.0)
+        .bind(document.0.to_string())
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if let Some(latest) = repairs.first() {
+            coverage.repair_rounds = u32::try_from(repairs.len()).unwrap_or(u32::MAX);
+            coverage.repair_outcome = latest.get("outcome").and_then(Value::as_str).map(str::to_string);
+        }
+        Ok(coverage)
     }
 
     /// Removes every stored page of `document` (a re-run starts from nothing) and says how many

@@ -53,7 +53,9 @@ use clearcut_router::parts::EXTRA_CALLS_PER_PART;
 use clearcut_router::{
     CallRecord, CallSink, CallSinkError, Carry, PageResult, PageRun, PageTask, PartsEvidence, Router,
 };
-use clearcut_store::page_readings::{KeptReading, PageDetails, PageReading as StoredPage, PageState};
+use clearcut_store::page_readings::{
+    coverage_from_pages, Coverage, KeptReading, PageDetails, PageReading as StoredPage, PageState,
+};
 use clearcut_store::{AuditEntry, DocId, Job, Store, TenantId};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -196,18 +198,9 @@ pub(crate) fn allowance_after(calls_left: u32, spent_calls: u32, parts: Option<&
 }
 
 /// How many pages of a document were read from their picture because their text was too large.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn text_dropped_pages(ended: &[StoredPage]) -> u32 {
-    let count = ended
-        .iter()
-        .filter(|page| {
-            page.details.notes.as_array().is_some_and(|notes| {
-                notes
-                    .iter()
-                    .any(|note| note.get("type").and_then(Value::as_str) == Some("text_dropped"))
-            })
-        })
-        .count();
-    u32::try_from(count).unwrap_or(u32::MAX)
+    coverage_from_pages(ended).pages_text_dropped
 }
 
 /// Logs each call to `model_calls` as soon as the router completes it.
@@ -546,6 +539,7 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
                 .document_spend(tenant, document)
                 .await
                 .map_err(|e| store_failure(&e))?;
+            let coverage = coverage_from_pages(&ended);
             self.store
                 .record_audit(
                     tenant,
@@ -559,7 +553,7 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
                             &all,
                             spend.calls,
                             spend.cost,
-                            text_dropped_pages(&ended),
+                            &coverage,
                             completion.as_ref(),
                         ),
                     },
@@ -743,7 +737,7 @@ fn audit_detail(
     tally: &Tally,
     calls: u32,
     cost: Cost,
-    text_dropped: u32,
+    coverage: &Coverage,
     completion: Option<&Completion>,
 ) -> Value {
     let reasons: BTreeMap<&str, u32> = tally.review_reasons.clone();
@@ -764,7 +758,14 @@ fn audit_detail(
         "blocking_findings": completion.map_or(0, |c| c.blocking),
         "pages_with_orders_in_the_text": completion.map_or(0, |c| c.injection_pages),
         "pages_with_unconfirmed_figures": completion.map_or(0, |c| c.unconfirmed_pages),
-        "pages_text_dropped": text_dropped,
+        "pages_banded": coverage.pages_banded,
+        "parts_planned": coverage.parts_planned,
+        "parts_read": coverage.parts_read,
+        "parts_failed": coverage.parts_failed,
+        "pages_text_dropped": coverage.pages_text_dropped,
+        "pages_seam_uncertain": coverage.pages_seam_uncertain,
+        "repair_rounds": coverage.repair_rounds,
+        "repair_outcome": coverage.repair_outcome,
         "conflicts": completion.map(|c| c.conflicts.clone()).unwrap_or_default(),
         "outcome": match completion {
             Some(c) if c.is_done() => "done",

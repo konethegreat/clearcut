@@ -108,6 +108,23 @@ impl Results for Arc<Fake> {
     ) -> ResultsFuture<'a, RegisterInput> {
         Box::pin(async { unreachable!("the register has its own tests") })
     }
+
+    fn coverage<'a>(&'a self, _tenant: TenantId, _document: DocId) -> ResultsFuture<'a, Coverage> {
+        Box::pin(async move {
+            Ok(Coverage {
+                pages_read: 2,
+                pages_needs_review: 0,
+                pages_banded: 1,
+                parts_planned: 3,
+                parts_read: 3,
+                parts_failed: 0,
+                pages_text_dropped: 1,
+                pages_seam_uncertain: 0,
+                repair_rounds: 0,
+                repair_outcome: None,
+            })
+        })
+    }
 }
 
 fn app(fake: &Arc<Fake>) -> Router {
@@ -141,6 +158,14 @@ async fn a_key_with_documents_read_sees_the_document_and_others_do_not() {
     assert_eq!(view["status"], "done");
     assert_eq!(view["page_count"], 2);
     assert_eq!(view["events"], 1);
+    assert_eq!(view["coverage"]["pages_read"], 2);
+    assert_eq!(view["coverage"]["pages_banded"], 1);
+    assert_eq!(view["coverage"]["parts_planned"], 3);
+    assert_eq!(view["coverage"]["parts_read"], 3);
+    assert_eq!(view["coverage"]["parts_failed"], 0);
+    assert_eq!(view["coverage"]["pages_text_dropped"], 1);
+    assert_eq!(view["coverage"]["repair_rounds"], 0);
+    assert_eq!(view["coverage"]["repair_outcome"], serde_json::Value::Null);
     for path in ["", "/events", "/report", "/export"] {
         assert_eq!(
             send(&app, get(None, path)).await.0,

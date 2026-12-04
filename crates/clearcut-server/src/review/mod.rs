@@ -15,6 +15,7 @@
 //! Both answer `404` for a document that does not exist **or belongs to another tenant**.
 
 use crate::auth::{ApiProblem, AppState, Authed};
+use crate::results::CoverageView;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -25,7 +26,7 @@ use clearcut_core::escalation::{ConfidenceBasis, ReviewReason};
 use clearcut_core::jobs::JobKind;
 use clearcut_core::reading::PageReading;
 use clearcut_core::review::{check_confirmed, Refusal};
-use clearcut_store::page_readings::{KeptReading, PageState};
+use clearcut_store::page_readings::{Coverage, KeptReading, PageState};
 use clearcut_store::{AuditEntry, DocId, NewJob, Store, TenantId};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -46,6 +47,8 @@ pub struct WaitingPage {
     pub problems: Value,
     /// The checks that failed (these carry amounts).
     pub findings: Value,
+    /// Per-page coverage and routing notes (parts, dropped text, uncertain seams; never content).
+    pub notes: Value,
     /// The model's best draft, in the shape the person sends back; `null` if there is none.
     pub reading: Option<Value>,
 }
@@ -79,6 +82,9 @@ pub trait Reviews: Send + Sync + 'static {
     /// The pages of the document that wait for a person, in page order.
     fn waiting<'a>(&'a self, tenant: TenantId, document: DocId) -> ReviewFuture<'a, Vec<WaitingPage>>;
 
+    /// Document-level coverage evidence (counts and geometry only, never content).
+    fn coverage<'a>(&'a self, tenant: TenantId, document: DocId) -> ReviewFuture<'a, Coverage>;
+
     /// Checks and stores the person's reading of `page`, and queues the document to be finished.
     /// Returns the queued job.
     fn confirm<'a>(
@@ -106,11 +112,16 @@ impl Reviews for Store {
                         reason: reason.as_str(),
                         problems: stored.details.problems,
                         findings: stored.details.findings,
+                        notes: stored.details.notes,
                         reading: draft.map(|kept| kept.reading),
                     })
                 })
                 .collect())
         })
+    }
+
+    fn coverage<'a>(&'a self, tenant: TenantId, document: DocId) -> ReviewFuture<'a, Coverage> {
+        Box::pin(async move { Ok(self.document_coverage(tenant, document).await?) })
     }
 
     fn confirm<'a>(
@@ -245,8 +256,11 @@ pub(crate) async fn waiting(
     let principal = auth.require(Scope::DocumentsRead)?;
     let Path(id) = id.map_err(|_| ReviewProblem::BadId)?;
     let reviews = state.reviews().ok_or(ReviewProblem::NotConfigured)?;
-    let pages = reviews.waiting(TenantId(principal.tenant()), DocId(id)).await?;
-    Ok(Json(json!({ "pages": pages })))
+    let tenant = TenantId(principal.tenant());
+    let doc = DocId(id);
+    let pages = reviews.waiting(tenant, doc).await?;
+    let coverage = CoverageView::from(reviews.coverage(tenant, doc).await?);
+    Ok(Json(json!({ "pages": pages, "coverage": coverage })))
 }
 
 /// `POST /v1/documents/{id}/pages/{page}/review`
