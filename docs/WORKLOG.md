@@ -2,6 +2,12 @@
 
 _Newest first. Append an entry for each working session. Written by Kone Tshivhinda & Claude._
 
+## 2026-12-04: @clearcut/sdk Idempotency-Key and export_document helpers (P4-09)
+**Done**
+- **`Idempotency-Key` support (`packages/sdk`):** Added `IdempotencyOptions` (extended by `UploadOptions`) and `checkedIdempotencyKey` validation so all mutating `ClearCutClient` methods (`uploadDocument`, `cancelJob`, `confirmPage`, `deleteDocument`, `setAnthropicKey`, `removeAnthropicKey`, `calculate`) accept a caller-supplied `idempotencyKey` or auto-generate a UUID v4 via `crypto.randomUUID()`, while refusing malformed keys before any network request and omitting the header on `GET` endpoints.
+- **`export_document` helpers (`packages/sdk`):** Added `TextExportFormat`, `BinaryExportFormat`, `ExportedDocumentJson`, `TEXT_EXPORT_FORMATS`, `BINARY_EXPORT_FORMATS`, `EXPORT_FORMATS`, `isTextExportFormat`, `exportDocumentUrl`, `exportDocumentText` (UTF-8 decoded text formats only), and `exportDocumentJson` (typed JSON export matching `GET /v1/documents/{id}/export?format=json`).
+- **Tests and tracking:** Added unit tests in `packages/sdk/src/*.test.ts` (70/70 passing), ticked Phase 3 item 4 (`P4-09`) in `docs/agentos/TASKS.md`, and appended a summary line to `docs/agentos/REPORT.md`.
+
 ## 2026-12-04: rmcp 3.10.0+ vs MCP 2026-07-28 stateless spec and Streamable HTTP (P1-06)
 **Done**
 - **ADR (`docs/adr/0025-rmcp-and-mcp-2026-07-28.md`):** Evaluated `rmcp` 3.10.0 / 3.11.0 (already resolved in `Cargo.lock`) against the MCP `2026-07-28` stateless specification (`ProtocolVersion::V_2026_07_28`, `StreamableHttpService` / `StreamableHttpServerConfig`, `Mcp-Method`/`Mcp-Name`/`Mcp-Protocol-Version` headers, MRTR, and `io.modelcontextprotocol/tasks`), documented ClearCut's integration gaps (stale `3.5.1` lower bound in `crates/clearcut-mcp/Cargo.toml`, `P1-05` `Idempotency-Key` prerequisite for stateless retries, single static `CLEARCUT_API_KEY` vs per-request HTTP auth, local `CLEARCUT_MCP_UPLOAD_DIR`/`CLEARCUT_MCP_OUTPUT_DIR` paths, and `wait_for_document` polling), and defined a three-step rollout plan.
