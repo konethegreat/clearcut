@@ -2586,7 +2586,7 @@ async fn slice_c_repairs_a_whole_document_totals_mismatch_once_and_finishes_done
         .any(|item| item.get("type") == Some(&json!("repair_attempted")))));
 
     let repaired_audits: i64 = sqlx::query_scalar(
-        "select count(*) from audit_log where document_id = $1 and action = 'document.repaired'",
+        "select count(*) from audit_log where subject_id = $1 and action = 'document.repaired'",
     )
     .bind(doc.0.to_string())
     .fetch_one(&pool)
