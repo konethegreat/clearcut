@@ -16,7 +16,7 @@ Work through phases in order, one small reviewed pull request per task. Follow `
 
 ## Phase 3: API Contract, Idempotency, and MCP / SDK Parity
 - [x] Research `rmcp` 3.10.0 capabilities against the MCP 2026-07-28 stateless spec and Streamable HTTP (`P1-06`) and record the findings in `docs/adr/`.
-- [ ] Implement `Idempotency-Key` header support on mutating REST endpoints (`P1-05`) in `clearcut-store` and `clearcut-server` with conflict and replay tests.
+- [x] Implement `Idempotency-Key` header support on mutating REST endpoints (`P1-05`) in `clearcut-store` and `clearcut-server` with conflict and replay tests.
 - [ ] Add `contracts/examples/` golden request/response JSON fixtures and a contract test validating them against `contracts/openapi.json` (`docs/LAUNCH.md` section 2).
 - [ ] Update `packages/sdk` (`@clearcut/sdk`) to pass `Idempotency-Key` on mutating calls and add SDK helpers for `export_document` (`P4-09`).
 

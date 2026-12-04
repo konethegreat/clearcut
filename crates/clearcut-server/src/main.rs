@@ -218,6 +218,7 @@ async fn main() -> ExitCode {
             .with_jobs(store.clone())
             .with_reviews(store.clone())
             .with_keys(tenant_keys)
+            .with_idempotency(store.clone())
             .with_results(store)
             .with_rate_limit(rate_limit_per_minute)
             .with_guard(guard))

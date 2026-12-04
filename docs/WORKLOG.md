@@ -2,6 +2,12 @@
 
 _Newest first. Append an entry for each working session. Written by Kone Tshivhinda & Claude._
 
+## 2026-12-04: Idempotency-Key support on mutating REST endpoints (P1-05)
+**Done**
+- **Store (`clearcut-store`):** Added migration `0016_idempotency_keys.sql` (`idempotency_keys` table scoped by `(tenant_id, key)` with 24h default TTL and `clearcut_app` row-level security) and `begin_idempotency`, `complete_idempotency`, `abort_idempotency` in `crates/clearcut-store/src/idempotency/mod.rs` with `#[sqlx::test]` replay, conflict, and tenant-isolation tests.
+- **Server & OpenAPI (`clearcut-server`, `contracts/openapi.json`):** Added `IdempotencyStore` trait and `idempotency_middleware` in `crates/clearcut-server/src/idempotency/mod.rs` covering mutating REST endpoints (`POST /v1/documents`, `DELETE /v1/documents/{id}`, `POST /v1/documents/{id}/pages/{page}/review`, `POST /v1/jobs/{id}/cancel`, `PUT /v1/anthropic-key`, `DELETE /v1/anthropic-key`), wired `Store` in `main.rs`, added 7 unit tests in `crates/clearcut-server/src/idempotency/tests.rs`, and updated `openapi.rs` and `contracts/openapi.json`.
+- **Tracking:** Checked off Phase 3 item 2 (`P1-05`) in `docs/agentos/TASKS.md` and appended the verification line to `docs/agentos/REPORT.md`.
+
 ## 2026-12-04: rmcp 3.10.0+ vs MCP 2026-07-28 stateless spec and Streamable HTTP (P1-06)
 **Done**
 - **ADR (`docs/adr/0025-rmcp-and-mcp-2026-07-28.md`):** Evaluated `rmcp` 3.10.0 / 3.11.0 (already resolved in `Cargo.lock`) against the MCP `2026-07-28` stateless specification (`ProtocolVersion::V_2026_07_28`, `StreamableHttpService` / `StreamableHttpServerConfig`, `Mcp-Method`/`Mcp-Name`/`Mcp-Protocol-Version` headers, MRTR, and `io.modelcontextprotocol/tasks`), documented ClearCut's integration gaps (stale `3.5.1` lower bound in `crates/clearcut-mcp/Cargo.toml`, `P1-05` `Idempotency-Key` prerequisite for stateless retries, single static `CLEARCUT_API_KEY` vs per-request HTTP auth, local `CLEARCUT_MCP_UPLOAD_DIR`/`CLEARCUT_MCP_OUTPUT_DIR` paths, and `wait_for_document` polling), and defined a three-step rollout plan.
