@@ -218,7 +218,8 @@ async fn main() -> ExitCode {
             .with_jobs(store.clone())
             .with_reviews(store.clone())
             .with_keys(tenant_keys)
-            .with_results(store)
+            .with_results(store.clone())
+            .with_idempotency(store)
             .with_rate_limit(rate_limit_per_minute)
             .with_guard(guard))
         .into_make_service_with_connect_info::<SocketAddr>(),

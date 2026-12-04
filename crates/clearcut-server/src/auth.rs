@@ -25,6 +25,7 @@
 use crate::anthropic_key::KeyAdmin;
 use crate::documents::Ingest;
 use crate::guard::{ClientAddr, Guard, GuardConfig};
+use crate::idempotency::IdempotencyStore;
 use crate::jobs::JobQueue;
 use crate::rate_limit::RateLimiter;
 use crate::results::Results;
@@ -88,6 +89,7 @@ pub struct AppState {
     keys: Option<Arc<dyn KeyAdmin>>,
     rate_limit: Option<Arc<RateLimiter>>,
     guard: Option<Arc<Guard>>,
+    idempotency: Option<Arc<dyn IdempotencyStore>>,
 }
 
 impl AppState {
@@ -101,6 +103,7 @@ impl AppState {
             keys: None,
             rate_limit: None,
             guard: None,
+            idempotency: None,
         }
     }
 
@@ -114,6 +117,7 @@ impl AppState {
             keys: None,
             rate_limit: None,
             guard: None,
+            idempotency: None,
         }
     }
 
@@ -159,6 +163,16 @@ impl AppState {
     pub fn with_guard(mut self, config: GuardConfig) -> Self {
         self.guard = Some(Arc::new(Guard::new(config)));
         self
+    }
+
+    /// Enables `Idempotency-Key` support on mutating REST endpoints.
+    pub fn with_idempotency(mut self, idempotency: impl IdempotencyStore) -> Self {
+        self.idempotency = Some(Arc::new(idempotency));
+        self
+    }
+
+    pub(crate) fn idempotency_arc(&self) -> Option<Arc<dyn IdempotencyStore>> {
+        self.idempotency.clone()
     }
 
     pub(crate) fn guard(&self) -> Option<&Guard> {
@@ -236,6 +250,7 @@ impl IntoResponse for ApiProblem {
 }
 
 /// A caller who has presented a valid API key.
+#[derive(Clone)]
 pub struct Authed(pub Principal);
 
 impl Authed {
@@ -256,6 +271,9 @@ impl FromRequestParts<AppState> for Authed {
     type Rejection = ApiProblem;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiProblem> {
+        if let Some(authed) = parts.extensions.get::<Authed>() {
+            return Ok(authed.clone());
+        }
         // The address limits come before the key lookup, so a flood of wrong keys costs a map
         // lookup, not a database one. Without an address (a directly built request in a test,
         // or a transport that cannot say) there is nothing to count against.

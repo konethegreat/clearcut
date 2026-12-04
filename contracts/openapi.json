@@ -510,7 +510,19 @@
     },
     "/v1/anthropic-key": {
       "delete": {
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Optional key (1-255 visible ASCII chars) to safely retry mutating requests without duplicating side effects. Reusing a key with a different request returns 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -688,7 +700,19 @@
         "x-required-scope": "keys:admin"
       },
       "put": {
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Optional key (1-255 visible ASCII chars) to safely retry mutating requests without duplicating side effects. Reusing a key with a different request returns 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -905,6 +929,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Optional key (1-255 visible ASCII chars) to safely retry mutating requests without duplicating side effects. Reusing a key with a different request returns 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1060,6 +1095,17 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional key (1-255 visible ASCII chars) to safely retry mutating requests without duplicating side effects. Reusing a key with a different request returns 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -1578,6 +1624,17 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "Optional key (1-255 visible ASCII chars) to safely retry mutating requests without duplicating side effects. Reusing a key with a different request returns 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -2021,6 +2078,17 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional key (1-255 visible ASCII chars) to safely retry mutating requests without duplicating side effects. Reusing a key with a different request returns 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "type": "string"
             }
           }

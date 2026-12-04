@@ -8,6 +8,7 @@ mod anthropic_key;
 mod auth;
 mod documents;
 mod guard;
+mod idempotency;
 mod jobs;
 pub mod openapi;
 mod rate_limit;
@@ -20,6 +21,7 @@ pub use anthropic_key::{KeyAdmin, KeysFuture};
 pub use auth::{ApiProblem, AppState, AuthFailure, Authed, Authenticator};
 pub use documents::{EraseFuture, Ingest, IngestFuture, UploadBody};
 pub use guard::{ClientAddr, Guard, GuardConfig};
+pub use idempotency::{IdempotencyFuture, IdempotencyStore};
 pub use jobs::{JobQueue, QueueFuture};
 pub use results::{Results, ResultsFuture};
 pub use review::{ReviewError, ReviewFuture, Reviewer, Reviews, WaitingPage};
@@ -78,6 +80,10 @@ pub fn routes() -> Router<AppState> {
 /// and concurrency cap cover authentication and the handler alike.
 pub fn finish(routes: Router<AppState>, state: AppState) -> Router {
     routes
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            idempotency::idempotency_middleware,
+        ))
         .layer(SetSensitiveRequestHeadersLayer::new([header::AUTHORIZATION]))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),

@@ -2,6 +2,11 @@
 
 _Newest first. Append an entry for each working session. Written by Kone Tshivhinda & Claude._
 
+## 2026-12-04: Idempotency-Key support on mutating REST endpoints (P1-05)
+**Done**
+- **Idempotency persistence (`clearcut-store`):** added migration `0016_idempotency_keys.sql` with tenant-scoped RLS policies and `crates/clearcut-store/src/idempotency/mod.rs` (`begin_idempotency`, `complete_idempotency`, `abort_idempotency`, `purge_expired_idempotency_keys`) plus `#[sqlx::test]` coverage for replay, conflict, in-progress, abort, expiry reclamation, and tenant isolation.
+- **HTTP middleware & OpenAPI (`clearcut-server`, `contracts/openapi.json`):** added `IdempotencyStore` and `idempotency_middleware` in `crates/clearcut-server/src/idempotency/mod.rs`, wired `AppState::with_idempotency` in `main.rs` and `finish()` in `lib.rs`, preserved single-pass authentication in `auth.rs`, documented the optional `Idempotency-Key` header on mutating operations in `openapi.rs`, and added 6 server tests for replay, payload/path conflict, 5xx abort/retry, in-progress conflict, invalid key `400` after `401`, and `GET` pass-through.
+
 ## 2026-12-04: Slice D coverage evidence for human review
 **Done**
 - **Document coverage counts (`clearcut-store`):** added `Coverage` and `coverage_from_pages` in `crates/clearcut-store/src/page_readings/mod.rs` plus `Store::document_coverage` to compute `pages_read`, `pages_needs_review`, `pages_banded`, `parts_planned`, `parts_read`, `parts_failed`, `pages_text_dropped`, `pages_seam_uncertain`, `repair_rounds`, and `repair_outcome` from stored page notes and `document.repaired` audit rows without exposing document content.
