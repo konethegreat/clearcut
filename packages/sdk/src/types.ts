@@ -70,6 +70,20 @@ export interface DocumentSummary {
   created_at: string;
 }
 
+/** Document-level coverage evidence: counts and geometry only, never content. */
+export interface Coverage {
+  pages_read: number;
+  pages_needs_review: number;
+  pages_banded: number;
+  parts_planned: number;
+  parts_read: number;
+  parts_failed: number;
+  pages_text_dropped: number;
+  pages_seam_uncertain: number;
+  repair_rounds: number;
+  repair_outcome: string | null;
+}
+
 /** GET /v1/documents/{id}. */
 export interface DocumentDetail {
   id: string;
@@ -78,6 +92,8 @@ export interface DocumentDetail {
   original_filename: string;
   /** How many events were derived from the document. */
   events: number;
+  /** Coverage counts and geometry for this document. */
+  coverage?: Coverage;
 }
 
 export type EventGroup =
@@ -286,6 +302,8 @@ export interface WaitingPage {
   problems: unknown;
   /** The checks that failed; these carry amounts. */
   findings: unknown;
+  /** Per-page coverage and routing notes (parts, dropped text, uncertain seams; never content). */
+  notes?: unknown;
   /** The model's best draft in the shape to confirm; null if there is none. */
   reading: PageReading | null;
 }

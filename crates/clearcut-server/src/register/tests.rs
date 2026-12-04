@@ -104,6 +104,14 @@ impl Results for Arc<Fake> {
             })
         })
     }
+
+    fn coverage<'a>(
+        &'a self,
+        _tenant: TenantId,
+        _document: DocId,
+    ) -> ResultsFuture<'a, clearcut_store::page_readings::Coverage> {
+        Box::pin(async { unreachable!("the register has its own tests") })
+    }
 }
 
 fn app(fake: &Arc<Fake>) -> Router {

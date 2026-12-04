@@ -2309,6 +2309,10 @@ async function documentPage(id) {
       h("div", { class: "row" }, h("h1", {}, info.original_filename), badge(info.status)),
       h("p", { class: "muted small" }, info.page_count ? info.page_count + (info.page_count === 1 ? " page" : " pages") : "Pages not counted yet"),
     ];
+    const covText = coverageSummary(info.coverage);
+    if (covText) {
+      parts.push(h("p", { class: "muted small" }, covText));
+    }
     if (working) {
       const p = job && job.progress;
       parts.push(
@@ -2491,6 +2495,9 @@ const REASONS = {
   tax_not_shown: "The page does not say how its lines are taxed. Choose the tax category of each line, as the original shows it. If the original does not say, leave this for someone who can find out.",
   top_rung_failed: "The reader could not produce a reading of this page that passes ClearCut's checks.",
   too_long: "This page has too much on it to be read in one go.",
+  too_dense: "This page is too dense to be read even when split into parts.",
+  part_conflict: "Different parts of this page disagreed on a document fact.",
+  part_failed: "One part of this page could not be read.",
   refused: "The model declined to read this page.",
   budget: "Reading stopped to protect your spending limit.",
   call_cap: "Reading stopped because the page or the document used up its allowed calls.",
@@ -2600,6 +2607,43 @@ function cell(obj, key, label) {
   return h("td", {}, input);
 }
 
+function coverageSummary(cov) {
+  if (!cov) return "";
+  const items = [];
+  if (cov.pages_banded > 0) {
+    items.push("Read in parts on " + cov.pages_banded + (cov.pages_banded === 1 ? " page" : " pages"));
+  }
+  if (cov.parts_failed > 0) {
+    items.push(cov.parts_failed + (cov.parts_failed === 1 ? " part failed" : " parts failed"));
+  }
+  if (cov.pages_text_dropped > 0) {
+    items.push(cov.pages_text_dropped + (cov.pages_text_dropped === 1 ? " page read from the picture: text too large" : " pages read from the picture: text too large"));
+  }
+  return items.join(", ");
+}
+
+function pageCoverageBadges(notes) {
+  if (!Array.isArray(notes)) return [];
+  const badges = [];
+  const partsNote = notes.find((n) => n && n.type === "parts");
+  const failedNote = notes.find((n) => n && n.type === "part_failed");
+  if (partsNote && !failedNote && partsNote.planned > 0 && partsNote.read === partsNote.planned) {
+    badges.push(h("span", { class: "badge" }, "Read in " + partsNote.planned + " parts"));
+  }
+  if (failedNote) {
+    const total = partsNote && partsNote.planned ? " of " + partsNote.planned : "";
+    const reason = String(failedNote.reason || "failed").replaceAll("_", " ");
+    badges.push(h("span", { class: "badge" }, "Part " + failedNote.part + total + " failed: " + reason));
+  }
+  if (partsNote && partsNote.seam_uncertain) {
+    badges.push(h("span", { class: "badge" }, "Uncertain seam"));
+  }
+  if (notes.some((n) => n && n.type === "text_dropped")) {
+    badges.push(h("span", { class: "badge" }, "Read from the picture: text too large"));
+  }
+  return badges;
+}
+
 function reviewPanel(id, waiting, saved) {
   return h(
     "div",
@@ -2681,7 +2725,7 @@ function pageForm(id, waiting, saved) {
   return h(
     "div",
     { class: "card review" },
-    h("h3", {}, "Page " + waiting.page),
+    h("div", { class: "row" }, h("h3", {}, "Page " + waiting.page), ...pageCoverageBadges(waiting.notes)),
     h("p", {}, reasonText),
     problems.length ? h("ul", { class: "small" }, problems.map((t) => h("li", {}, t))) : null,
     waiting.reading ? h("p", { class: "small muted" }, "The form shows what the reader made of the page, which may be wrong.") : h("p", { class: "small muted" }, "Nothing could be read from this page, so the form is blank."),

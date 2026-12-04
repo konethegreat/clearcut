@@ -24,6 +24,7 @@ use clearcut_core::event::Event;
 use clearcut_core::narration::report::{narrate, NarrationMode};
 use clearcut_core::register::{RegisterInput, Selection};
 use clearcut_export::{render, DocumentFacts, ExportInput, Format};
+use clearcut_store::page_readings::Coverage;
 use clearcut_store::{DocId, DocumentInfo, DocumentSummary, SearchHit, Store, TenantId};
 use serde::Serialize;
 use serde_json::json;
@@ -61,6 +62,9 @@ pub trait Results: Send + Sync + 'static {
         selection: &'a Selection,
         only_ready: bool,
     ) -> ResultsFuture<'a, RegisterInput>;
+
+    /// Document-level coverage evidence (counts and geometry only, never content).
+    fn coverage<'a>(&'a self, tenant: TenantId, document: DocId) -> ResultsFuture<'a, Coverage>;
 }
 
 impl Results for Store {
@@ -92,6 +96,10 @@ impl Results for Store {
         only_ready: bool,
     ) -> ResultsFuture<'a, RegisterInput> {
         Box::pin(async move { self.register_sources(tenant, selection, only_ready).await })
+    }
+
+    fn coverage<'a>(&'a self, tenant: TenantId, document: DocId) -> ResultsFuture<'a, Coverage> {
+        Box::pin(async move { self.document_coverage(tenant, document).await })
     }
 }
 
@@ -166,12 +174,44 @@ async fn load(
 }
 
 #[derive(Serialize)]
+pub(crate) struct CoverageView {
+    pages_read: u32,
+    pages_needs_review: u32,
+    pages_banded: u32,
+    parts_planned: u32,
+    parts_read: u32,
+    parts_failed: u32,
+    pages_text_dropped: u32,
+    pages_seam_uncertain: u32,
+    repair_rounds: u32,
+    repair_outcome: Option<String>,
+}
+
+impl From<Coverage> for CoverageView {
+    fn from(c: Coverage) -> Self {
+        CoverageView {
+            pages_read: c.pages_read,
+            pages_needs_review: c.pages_needs_review,
+            pages_banded: c.pages_banded,
+            parts_planned: c.parts_planned,
+            parts_read: c.parts_read,
+            parts_failed: c.parts_failed,
+            pages_text_dropped: c.pages_text_dropped,
+            pages_seam_uncertain: c.pages_seam_uncertain,
+            repair_rounds: c.repair_rounds,
+            repair_outcome: c.repair_outcome,
+        }
+    }
+}
+
+#[derive(Serialize)]
 pub(crate) struct DocumentView {
     id: String,
     status: &'static str,
     page_count: Option<i32>,
     original_filename: String,
     events: usize,
+    coverage: CoverageView,
 }
 
 #[derive(Serialize)]
@@ -293,13 +333,21 @@ pub(crate) async fn get_document(
     auth: Authed,
     id: Id,
 ) -> Result<Json<DocumentView>, ResultsProblem> {
-    let (info, events, id) = load(&state, &auth, id).await?;
+    let principal = auth.require(Scope::DocumentsRead)?;
+    let Path(doc_id) = id.map_err(|_| ResultsProblem::BadId)?;
+    let results = state.results().ok_or(ResultsProblem::NotConfigured)?;
+    let tenant = TenantId(principal.tenant());
+    let doc = DocId(doc_id);
+    let info = results.info(tenant, doc).await?;
+    let events = results.events(tenant, doc).await?;
+    let coverage = results.coverage(tenant, doc).await?;
     Ok(Json(DocumentView {
-        id: id.to_string(),
+        id: doc_id.to_string(),
         status: info.status.as_str(),
         page_count: info.page_count,
         original_filename: info.original_filename,
         events: events.len(),
+        coverage: CoverageView::from(coverage),
     }))
 }
 

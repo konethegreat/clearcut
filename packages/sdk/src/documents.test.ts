@@ -173,7 +173,19 @@ test("an unknown export format is refused before any request", async () => {
 // ---------- review ----------
 
 test("getReviewQueue returns the pages waiting for a person", async () => {
-  const pages = [{ page: 2, reason: "tax_not_shown", problems: [], findings: [], reading: READING }];
+  const pages = [
+    {
+      page: 2,
+      reason: "part_failed",
+      problems: [],
+      findings: [],
+      notes: [
+        { type: "parts", planned: 3, read: 2, seams: [333, 667], seam_uncertain: false },
+        { type: "part_failed", part: 3, reason: "too_long" },
+      ],
+      reading: READING,
+    },
+  ];
   const { calls, impl } = recorder(reply({ pages }));
   assert.deepEqual(await clientWith(impl).getReviewQueue(DOC), pages);
   assert.equal(calls[0]!.url, `http://x/v1/documents/${DOC}/review`);

@@ -12,7 +12,7 @@ Work through phases in order, one small reviewed pull request per task. Follow `
 - [x] Implement per-call `model_calls` logging as each provider call completes in `clearcut-router` / `clearcut-pipeline` so a mid-page crash does not under-count tenant spend (`docs/LAUNCH.md` section 5).
 - [x] Add row-level locking in `clearcut-store` `erase_document` to prevent races with concurrent `enqueue_job` or identical-byte re-upload, plus an orphan-file sweep for failed deletions (`docs/LAUNCH.md` section 5).
 - [ ] Design and implement Slice C (bounded document-level repair round) per `docs/superpowers/specs/2026-11-03-long-invoice-completeness-design.md` with deterministic tests in `clearcut-pipeline`.
-- [ ] Design and implement Slice D (coverage evidence for human review) per `docs/superpowers/specs/2026-11-03-long-invoice-completeness-design.md` and expose it in document review responses.
+- [x] Design and implement Slice D (coverage evidence for human review) per `docs/superpowers/specs/2026-11-03-long-invoice-completeness-design.md` and expose it in document review responses.
 
 ## Phase 3: API Contract, Idempotency, and MCP / SDK Parity
 - [ ] Research `rmcp` 3.10.0 capabilities against the MCP 2026-07-28 stateless spec and Streamable HTTP (`P1-06`) and record the findings in `docs/adr/`.

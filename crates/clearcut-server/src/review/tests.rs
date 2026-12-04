@@ -28,8 +28,30 @@ impl Reviews for Arc<Fake> {
                 reason: "tax_not_shown",
                 problems: json!([{ "path": "lines/1/tax", "kind": "tax_not_shown" }]),
                 findings: json!([]),
+                notes: json!([
+                    { "type": "parts", "planned": 3, "read": 2, "seams": [333, 667], "seam_uncertain": false },
+                    { "type": "part_failed", "part": 3, "reason": "too_long" },
+                    { "type": "text_dropped", "bytes": 200_001 }
+                ]),
                 reading: None,
             }])
+        })
+    }
+
+    fn coverage<'a>(&'a self, _tenant: TenantId, _document: DocId) -> ReviewFuture<'a, Coverage> {
+        Box::pin(async move {
+            Ok(Coverage {
+                pages_read: 1,
+                pages_needs_review: 1,
+                pages_banded: 1,
+                parts_planned: 3,
+                parts_read: 2,
+                parts_failed: 1,
+                pages_text_dropped: 1,
+                pages_seam_uncertain: 0,
+                repair_rounds: 0,
+                repair_outcome: None,
+            })
         })
     }
 
@@ -90,7 +112,17 @@ async fn reading_the_waiting_pages_needs_documents_read_and_confirming_needs_doc
     };
     let (status, _, body) = send(&app, with(READER)).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(json(&body)["pages"][0]["reason"], "tax_not_shown");
+    let parsed = json(&body);
+    assert_eq!(parsed["pages"][0]["reason"], "tax_not_shown");
+    assert_eq!(parsed["pages"][0]["notes"][0]["type"], "parts");
+    assert_eq!(parsed["pages"][0]["notes"][0]["planned"], 3);
+    assert_eq!(parsed["pages"][0]["notes"][1]["type"], "part_failed");
+    assert_eq!(parsed["pages"][0]["notes"][2]["type"], "text_dropped");
+    assert_eq!(parsed["coverage"]["pages_banded"], 1);
+    assert_eq!(parsed["coverage"]["parts_planned"], 3);
+    assert_eq!(parsed["coverage"]["parts_read"], 2);
+    assert_eq!(parsed["coverage"]["parts_failed"], 1);
+    assert_eq!(parsed["coverage"]["pages_text_dropped"], 1);
     assert_eq!(send(&app, with(ADMIN_ONLY)).await.0, StatusCode::FORBIDDEN);
 
     // A reader cannot confirm; nothing reaches the review code.
