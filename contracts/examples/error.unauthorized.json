@@ -1,0 +1,12 @@
+{
+  "description": "Unauthorized error response when no valid API key is provided.",
+  "method": "GET",
+  "path": "/v1/whoami",
+  "response": {
+    "status": 401,
+    "content_type": "application/json",
+    "body": {
+      "error": "authentication failed"
+    }
+  }
+}

@@ -183,7 +183,7 @@ pub fn document() -> Value {
                     "image/jpeg": { "schema": { "type": "string", "format": "binary" } } } })),
                 responses(json!({
                     "201": { "description": "Stored and queued to be read", "content": { "application/json": { "schema": { "type": "object", "properties": { "document_id": { "type": "string" }, "job_id": { "type": ["string", "null"] }, "duplicate": { "type": "boolean" }, "sha256": { "type": "string" }, "byte_size": { "type": "integer" }, "filename": { "type": "string" }, "media_type": { "type": "string" } } } } } },
-                    "200": { "description": "This tenant had uploaded exactly these bytes before; the existing document is returned" } }),
+                    "200": { "description": "This tenant had uploaded exactly these bytes before; the existing document is returned", "content": { "application/json": { "schema": { "type": "object", "properties": { "document_id": { "type": "string" }, "job_id": { "type": ["string", "null"] }, "duplicate": { "type": "boolean" }, "sha256": { "type": "string" }, "byte_size": { "type": "integer" }, "filename": { "type": "string" }, "media_type": { "type": "string" } } } } } } }),
                     &with_auth(&[("413", "Over the size limit"), ("415", "Not a PDF, PNG or JPEG"), ("507", "Storing this file would overfill the account's storage quota")]))),
             "get": op("The tenant's most recent documents, newest first", Some("documents:read"), vec![], None,
                 responses(ok_json("200", "A list", json!({ "type": "object", "properties": { "documents": { "type": "array", "items": { "type": "object" } } } })), &auth)),
@@ -231,7 +231,10 @@ pub fn document() -> Value {
             responses(ok_json("200", "Confirmed; the document is queued to be finished", json!({ "type": "object", "properties": { "job_id": { "type": "string" } } })),
                 &with_auth(&[("400", "Not a complete reading"), ("404", "Not found"), ("409", "The page is not waiting for review, or the document is being worked on"), ("422", "Not good enough yet: see `refusal`")]))) },
         "/v1/jobs/{id}/cancel": { "post": op("Cancel a job (a running one is asked to stop)", Some("documents:write"), vec![id_param()], None,
-            responses(json!({ "200": { "description": "Cancelled, or already finished" }, "202": { "description": "Running; it has been asked to stop" } }), &with_auth(&[("404", "Not found")]))) },
+            responses(json!({
+                "200": { "description": "Cancelled, or already finished", "content": { "application/json": { "schema": { "type": "object", "properties": { "job": { "type": "object" } } } } } },
+                "202": { "description": "Running; it has been asked to stop", "content": { "application/json": { "schema": { "type": "object", "properties": { "job": { "type": "object" } } } } } }
+            }), &with_auth(&[("404", "Not found")]))) },
         "/v1/anthropic-key": {
             "get": op("Whether this tenant has its own Anthropic key (never the key), and whose key the next job would use", Some("keys:admin"), vec![], None,
                 responses(ok_json("200", "Status", json!({ "type": "object", "properties": { "configured": { "type": "boolean" }, "last4": { "type": ["string", "null"] }, "set_at": { "type": ["string", "null"] }, "checked_at": { "type": ["string", "null"] }, "check_ok": { "type": ["boolean", "null"] }, "source": { "type": "string", "enum": ["tenant", "server", "none"] }, "mode": { "type": "string", "enum": ["shared", "tenant-only"] }, "tenant_keys_enabled": { "type": "boolean" } } })), &auth)),
@@ -269,5 +272,7 @@ pub fn document() -> Value {
         .unwrap_or(document)
 }
 
+#[cfg(test)]
+mod examples;
 #[cfg(test)]
 mod tests;

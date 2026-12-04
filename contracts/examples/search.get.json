@@ -1,0 +1,29 @@
+{
+  "description": "Search stored document events by text query and limit.",
+  "method": "GET",
+  "path": "/v1/search",
+  "query": {
+    "q": "Roastery",
+    "limit": 10
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "query": "Roastery",
+      "matches": [
+        {
+          "document_id": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+          "status": "done",
+          "page_count": 2,
+          "original_filename": "roastery-inv-001.pdf",
+          "created_at": "2026-10-27T10:00:00Z",
+          "event_id": "evt-001",
+          "type": "supplier_identified",
+          "page": 1,
+          "excerpt": "Roastery Supply Co (Pty) Ltd"
+        }
+      ]
+    }
+  }
+}

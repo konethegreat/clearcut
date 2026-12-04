@@ -1,0 +1,38 @@
+{
+  "description": "Generate a period register as JSON for a date range.",
+  "method": "POST",
+  "path": "/v1/register",
+  "request": {
+    "content_type": "application/json",
+    "body": {
+      "from": "2026-10-01",
+      "to": "2026-10-31",
+      "format": "json",
+      "only_ready": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "period": {
+        "from": "2026-10-01",
+        "to": "2026-10-31"
+      },
+      "only_ready": true,
+      "rows": [
+        {
+          "document_id": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+          "filename": "roastery-inv-001.pdf",
+          "status": "done",
+          "invoice_number": "INV-2026-001",
+          "supplier": "Roastery Supply Co (Pty) Ltd",
+          "currency": "ZAR",
+          "net_minor": 50000,
+          "vat_minor": 7500,
+          "gross_minor": 57500
+        }
+      ]
+    }
+  }
+}

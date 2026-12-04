@@ -1,0 +1,25 @@
+{
+  "description": "Upload a new PDF invoice (raw bytes in request body) and queue it for reading.",
+  "method": "POST",
+  "path": "/v1/documents",
+  "query": {
+    "filename": "roastery-inv-001.pdf"
+  },
+  "request": {
+    "content_type": "application/pdf",
+    "body": null
+  },
+  "response": {
+    "status": 201,
+    "content_type": "application/json",
+    "body": {
+      "document_id": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+      "job_id": "7a123456-8b86-4011-b42d-00c04fc96401",
+      "duplicate": false,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "byte_size": 48210,
+      "filename": "roastery-inv-001.pdf",
+      "media_type": "application/pdf"
+    }
+  }
+}

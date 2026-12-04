@@ -1,0 +1,23 @@
+{
+  "description": "Store or replace the tenant's encrypted Anthropic key after verifying it against Anthropic.",
+  "method": "PUT",
+  "path": "/v1/anthropic-key",
+  "request": {
+    "content_type": "application/json",
+    "body": {
+      "key": "sk-ant-api03-not-a-real-key"
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "last4": "-key",
+      "models": [
+        "claude-haiku-5.5",
+        "claude-sonnet-4-5"
+      ],
+      "checked_at": "2026-10-27T09:00:01Z"
+    }
+  }
+}

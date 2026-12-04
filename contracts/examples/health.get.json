@@ -1,0 +1,13 @@
+{
+  "description": "Public health check returns server status and version without authentication.",
+  "method": "GET",
+  "path": "/health",
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "status": "ok",
+      "version": "0.1.0"
+    }
+  }
+}

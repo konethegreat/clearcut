@@ -1,0 +1,46 @@
+{
+  "description": "TimeLex test pair 1: compute line total from quantity_milli (1500 = 1.5h) and unit_price (33333 cents = R333.33), rounding R499.995 half away from zero to R500.00 net, R75.00 VAT, R575.00 gross.",
+  "method": "POST",
+  "path": "/v1/invoices/calculate",
+  "request": {
+    "content_type": "application/json",
+    "body": {
+      "number": "INV-2026-001",
+      "currency": "ZAR",
+      "status": "draft",
+      "lines": [
+        {
+          "description": "Consulting time (1.5 hours)",
+          "quantity_milli": 1500,
+          "unit_price": {
+            "minor": 33333,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "totals": {
+        "net": {
+          "minor": 50000,
+          "currency": "ZAR"
+        },
+        "vat": {
+          "minor": 7500,
+          "currency": "ZAR"
+        },
+        "gross": {
+          "minor": 57500,
+          "currency": "ZAR"
+        }
+      },
+      "required_document": "abridged",
+      "display_gross": "R575.00"
+    }
+  }
+}

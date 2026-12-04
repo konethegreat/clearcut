@@ -1,0 +1,38 @@
+{
+  "description": "List background jobs for a document, newest first.",
+  "method": "GET",
+  "path": "/v1/documents/{id}/jobs",
+  "path_params": {
+    "id": "6f9619ff-8b86-4011-b42d-00c04fc964ff"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "jobs": [
+        {
+          "id": "7a123456-8b86-4011-b42d-00c04fc96401",
+          "document_id": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+          "kind": "process_document",
+          "state": "succeeded",
+          "attempts": 1,
+          "max_attempts": 5,
+          "progress": {
+            "done": 2,
+            "total": 2,
+            "percent": 100
+          },
+          "progress_note": null,
+          "last_error": null,
+          "cancel_requested": false,
+          "created_at": "2026-10-27T10:00:00Z",
+          "updated_at": "2026-10-27T10:00:08Z",
+          "started_at": "2026-10-27T10:00:01Z",
+          "finished_at": "2026-10-27T10:00:08Z",
+          "run_after": "2026-10-27T10:00:00Z",
+          "deadline_at": "2026-10-29T10:00:00Z"
+        }
+      ]
+    }
+  }
+}

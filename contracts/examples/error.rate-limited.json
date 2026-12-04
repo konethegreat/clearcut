@@ -1,0 +1,13 @@
+{
+  "description": "Rate-limit error response when the tenant exceeds its per-minute request budget.",
+  "method": "GET",
+  "path": "/v1/documents",
+  "response": {
+    "status": 429,
+    "content_type": "application/json",
+    "body": {
+      "error": "rate limit exceeded",
+      "retry_after_seconds": 60
+    }
+  }
+}

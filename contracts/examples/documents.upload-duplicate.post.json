@@ -1,0 +1,25 @@
+{
+  "description": "Re-uploading identical bytes for the same tenant returns 200 OK with duplicate=true and the existing document_id.",
+  "method": "POST",
+  "path": "/v1/documents",
+  "query": {
+    "filename": "roastery-inv-001.pdf"
+  },
+  "request": {
+    "content_type": "application/pdf",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "document_id": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+      "job_id": null,
+      "duplicate": true,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "byte_size": 48210,
+      "filename": "roastery-inv-001.pdf",
+      "media_type": "application/pdf"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "description": "Check whether the tenant has its own Anthropic key configured and which key source will be used.",
+  "method": "GET",
+  "path": "/v1/anthropic-key",
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "configured": true,
+      "last4": "4a9f",
+      "set_at": "2026-10-27T09:00:00Z",
+      "checked_at": "2026-10-27T09:00:01Z",
+      "check_ok": true,
+      "source": "tenant",
+      "mode": "tenant-only",
+      "tenant_keys_enabled": true
+    }
+  }
+}
