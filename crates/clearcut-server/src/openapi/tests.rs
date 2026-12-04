@@ -1,9 +1,11 @@
 // Written by Kone Tshivhinda & Claude
 use super::*;
-use crate::tests::{send, FakeAuth};
+use crate::tests::{send, FakeAuth, READER};
 use crate::{finish, routes, AppState};
 use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::{header, Request, StatusCode};
+
+use super::examples;
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contracts/openapi.json");
 
@@ -78,4 +80,36 @@ fn every_reference_in_the_document_resolves_inside_it() {
     let mut found = 0;
     walk(&doc, &doc, &mut found);
     assert!(found >= 8, "only {found} references");
+}
+
+#[test]
+fn golden_examples_match_openapi_contract_and_cover_every_endpoint() {
+    examples::validate_all_examples();
+}
+
+#[tokio::test]
+async fn invoice_calculate_golden_examples_match_live_server() {
+    let app = finish(routes(), AppState::shared(FakeAuth::new()));
+    for name in [
+        "invoices.calculate.computed.post.json",
+        "invoices.calculate.given-line-total.post.json",
+    ] {
+        let fixtures = examples::load_fixtures();
+        let (_, fixture) = fixtures
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("missing fixture {name}"));
+        let req_body = fixture.request.unwrap().body.unwrap();
+        let request = Request::builder()
+            .method("POST")
+            .uri("/v1/invoices/calculate")
+            .header(header::AUTHORIZATION, format!("Bearer {READER}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(serde_json::to_vec(&req_body).unwrap()))
+            .unwrap();
+        let (status, _, body) = send(&app, request).await;
+        assert_eq!(status.as_u16(), fixture.response.status, "{name}");
+        let actual: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(actual, fixture.response.body.unwrap(), "{name}");
+    }
 }

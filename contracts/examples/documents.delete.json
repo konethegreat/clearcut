@@ -1,0 +1,11 @@
+{
+  "description": "Erase a document, its derived events, and its stored file (POPIA).",
+  "method": "DELETE",
+  "path": "/v1/documents/{id}",
+  "path_params": {
+    "id": "6f9619ff-8b86-4011-b42d-00c04fc964ff"
+  },
+  "response": {
+    "status": 204
+  }
+}

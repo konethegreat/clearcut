@@ -1,0 +1,50 @@
+{
+  "description": "TimeLex test pair 2: use caller-supplied line_total (49999 cents = R499.99) as given without re-multiplying quantity_milli and unit_price, yielding R499.99 net, R75.00 VAT, R574.99 gross.",
+  "method": "POST",
+  "path": "/v1/invoices/calculate",
+  "request": {
+    "content_type": "application/json",
+    "body": {
+      "number": "INV-2026-002",
+      "currency": "ZAR",
+      "status": "draft",
+      "lines": [
+        {
+          "description": "Consulting time (1.5 hours)",
+          "quantity_milli": 1500,
+          "unit_price": {
+            "minor": 33333,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 49999,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "totals": {
+        "net": {
+          "minor": 49999,
+          "currency": "ZAR"
+        },
+        "vat": {
+          "minor": 7500,
+          "currency": "ZAR"
+        },
+        "gross": {
+          "minor": 57499,
+          "currency": "ZAR"
+        }
+      },
+      "required_document": "abridged",
+      "display_gross": "R574.99"
+    }
+  }
+}

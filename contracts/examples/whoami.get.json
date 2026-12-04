@@ -1,0 +1,19 @@
+{
+  "description": "Inspect the tenant, key ID, and scopes associated with the caller's API key.",
+  "method": "GET",
+  "path": "/v1/whoami",
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "tenant": "00000000-0000-0000-0000-00000000000a",
+      "key_id": "00000000-0000-0000-0000-000000000001",
+      "scopes": [
+        "documents:read",
+        "documents:write",
+        "events:read",
+        "review:write"
+      ]
+    }
+  }
+}

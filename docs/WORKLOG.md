@@ -2,6 +2,12 @@
 
 _Newest first. Append an entry for each working session. Written by Kone Tshivhinda & Claude._
 
+## 2026-12-04: Golden contracts/examples/ fixtures and OpenAPI contract validation
+**Done**
+- **Golden fixtures (`contracts/examples/`):** Added 23 golden request/response JSON fixtures and `contracts/examples/README.md` covering every operation in `contracts/openapi.json`, including the TimeLex invoice calculation test pair (`invoices.calculate.computed.post.json` and `invoices.calculate.given-line-total.post.json`) and 401/429 error examples.
+- **Contract validation (`crates/clearcut-server/src/openapi/`):** Added `examples.rs` and tests in `tests.rs` (`golden_examples_match_openapi_contract_and_cover_every_endpoint`, `invoice_calculate_golden_examples_match_live_server`) that validate every fixture against `contracts/openapi.json` schemas/parameters/statuses, assert 100% endpoint coverage, and verify the calculation fixtures against the live `routes()` handler.
+- **Tracking:** Checked off Phase 3 item 3 in `docs/agentos/TASKS.md` and appended the verification line to `docs/agentos/REPORT.md`.
+
 ## 2026-12-04: rmcp 3.10.0+ vs MCP 2026-07-28 stateless spec and Streamable HTTP (P1-06)
 **Done**
 - **ADR (`docs/adr/0025-rmcp-and-mcp-2026-07-28.md`):** Evaluated `rmcp` 3.10.0 / 3.11.0 (already resolved in `Cargo.lock`) against the MCP `2026-07-28` stateless specification (`ProtocolVersion::V_2026_07_28`, `StreamableHttpService` / `StreamableHttpServerConfig`, `Mcp-Method`/`Mcp-Name`/`Mcp-Protocol-Version` headers, MRTR, and `io.modelcontextprotocol/tasks`), documented ClearCut's integration gaps (stale `3.5.1` lower bound in `crates/clearcut-mcp/Cargo.toml`, `P1-05` `Idempotency-Key` prerequisite for stateless retries, single static `CLEARCUT_API_KEY` vs per-request HTTP auth, local `CLEARCUT_MCP_UPLOAD_DIR`/`CLEARCUT_MCP_OUTPUT_DIR` paths, and `wait_for_document` polling), and defined a three-step rollout plan.

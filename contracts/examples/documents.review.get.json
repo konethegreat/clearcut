@@ -1,0 +1,82 @@
+{
+  "description": "Fetch pages awaiting human review together with document coverage evidence.",
+  "method": "GET",
+  "path": "/v1/documents/{id}/review",
+  "path_params": {
+    "id": "6f9619ff-8b86-4011-b42d-00c04fc964ff"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "pages": [
+        {
+          "page": 1,
+          "reason": "tax_not_shown",
+          "problems": [
+            {
+              "path": "lines[0].tax",
+              "kind": "not_shown"
+            }
+          ],
+          "findings": [],
+          "notes": [],
+          "reading": {
+            "currency": "ZAR",
+            "amounts_include_vat": "no",
+            "invoice_number": "INV-2026-001",
+            "invoice_date": "2026-10-01",
+            "supplier": {
+              "name": "Roastery Supply Co (Pty) Ltd",
+              "address": "12 Bean Street, Cape Town",
+              "vat_number": "4123456789"
+            },
+            "recipient": {
+              "name": "Cafe ClearCut",
+              "address": "1 Main Road, Johannesburg",
+              "vat_number": ""
+            },
+            "lines": [
+              {
+                "description": "Consulting hours",
+                "quantity": "1.5",
+                "unit_price": "333.33",
+                "line_total": "500.00",
+                "tax": "not_shown"
+              }
+            ],
+            "totals": {
+              "net": "500.00",
+              "vat": "75.00",
+              "gross": "575.00"
+            },
+            "carried": {
+              "brought_forward": "",
+              "carried_forward": ""
+            },
+            "due": {
+              "date": "2026-10-31",
+              "terms": "30 days"
+            },
+            "credit_note": {
+              "original_invoice_number": "",
+              "amount": ""
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "pages_read": 1,
+        "pages_needs_review": 1,
+        "pages_banded": 0,
+        "parts_planned": 0,
+        "parts_read": 0,
+        "parts_failed": 0,
+        "pages_text_dropped": 0,
+        "pages_seam_uncertain": 0,
+        "repair_rounds": 0,
+        "repair_outcome": null
+      }
+    }
+  }
+}
