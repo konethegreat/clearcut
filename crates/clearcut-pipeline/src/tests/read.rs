@@ -580,6 +580,9 @@ async fn a_page_that_fails_every_rung_keeps_its_best_draft_and_the_job_says_how_
         answer(HAIKU, &second_of_three()),
         answer(SONNET, &second_of_three()),
         answer(OPUS, &second_of_three()),
+        // Slice C retries each TopRungFailed page once at the top rung with the failure report.
+        answer(OPUS, &wrong_total()),
+        answer(OPUS, &second_of_three()),
     ]);
     let (doc, job, report) = w.read(&worker, &provider, settings()).await;
 
@@ -587,11 +590,10 @@ async fn a_page_that_fails_every_rung_keeps_its_best_draft_and_the_job_says_how_
     match &pages[0].state {
         PageState::NeedsReview { reason, draft } => {
             assert_eq!(*reason, ReviewReason::TopRungFailed);
-            // The draft is the later of the two with the fewest problems, from its own rung.
             let draft = draft.as_ref().expect("a draft to start a reviewer from");
             assert_eq!(draft.confidence, ConfidenceBasis::Unresolved);
-            assert_eq!((draft.rung, draft.attempt), (1, 2));
-            assert_eq!(draft.model, SONNET);
+            assert_eq!((draft.rung, draft.attempt), (2, 4));
+            assert_eq!(draft.model, OPUS);
         }
         other => panic!("{other:?}"),
     }
@@ -877,11 +879,14 @@ async fn an_answer_cut_off_at_the_ceiling_hands_the_page_to_a_person(pool: PgPoo
     let provider = FakeProvider::scripted(vec![
         Err(ProviderError::Truncated { usage: usage() }),
         Err(ProviderError::Truncated { usage: usage() }),
+        // Slice C repairs TooLong at the next rung (Sonnet), which also hits ceiling truncation.
+        Err(ProviderError::Truncated { usage: usage() }),
+        Err(ProviderError::Truncated { usage: usage() }),
     ]);
     let (doc, job, report) = w.read(&worker, &provider, settings()).await;
     assert_eq!(report.ended, Ended::NeedsReview);
-    // The first cut-off is retried at the policy ceiling; the second is already there.
-    assert_eq!(provider.call_count(), 2);
+    // Initial rung: cut-off + ceiling retry; Slice C repair at Sonnet: cut-off + ceiling retry.
+    assert_eq!(provider.call_count(), 4);
     assert!(matches!(
         w.pages(doc).await[0].state,
         PageState::NeedsReview {
@@ -892,7 +897,7 @@ async fn an_answer_cut_off_at_the_ceiling_hands_the_page_to_a_person(pool: PgPoo
     let message = assert_handed_to_a_person(&w, doc, job).await;
     assert_eq!(message, "1 of 1 pages need review");
     let labels: Vec<String> = w.calls(doc).await.into_iter().map(|(label, ..)| label).collect();
-    assert_eq!(labels, ["truncated", "truncated"]);
+    assert_eq!(labels, ["truncated", "truncated", "truncated", "truncated"]);
 }
 
 #[sqlx::test(migrator = "clearcut_store::MIGRATOR")]
@@ -1709,6 +1714,8 @@ async fn totals_that_do_not_match_the_lines_of_the_whole_document_are_an_event_a
         answer(HAIKU, &first_of_three()),
         answer(HAIKU, &second_of_three()),
         answer(HAIKU, &third),
+        // Slice C triggers a bounded repair on page 3 (Sonnet) for TotalsMismatch.
+        answer(SONNET, &third),
     ]);
     let (doc, job, report) = w.read(&worker, &provider, settings()).await;
     assert_eq!(report.ended, Ended::NeedsReview);
@@ -1807,6 +1814,9 @@ async fn a_long_invoice_whose_carried_chain_breaks_ends_in_review_with_the_event
         answer(HAIKU, &first),
         answer(HAIKU, &second),
         answer(HAIKU, &third),
+        // Slice C triggers a bounded repair on pages 1 and 2 (Sonnet) for CarriedBalanceMismatch.
+        answer(SONNET, &first),
+        answer(SONNET, &second),
     ]);
     let (doc, job, report) = w.read(&worker, &provider, settings()).await;
     assert_eq!(report.ended, Ended::NeedsReview);
@@ -1874,6 +1884,8 @@ async fn a_page_a_person_confirmed_finishes_the_document_without_asking_a_model(
     let provider = FakeProvider::scripted(vec![
         answer(HAIKU, &wrong_total()),
         answer(SONNET, &wrong_total()),
+        answer(OPUS, &wrong_total()),
+        // Slice C retries TopRungFailed once at Opus before handing to a person.
         answer(OPUS, &wrong_total()),
     ]);
     let (doc, _job, report) = w.read(&worker, &provider, settings()).await;
@@ -2531,7 +2543,7 @@ async fn a_mid_page_crash_persists_completed_calls_to_model_calls_and_counts_ten
 #[sqlx::test(migrator = "clearcut_store::MIGRATOR")]
 async fn slice_c_repairs_a_whole_document_totals_mismatch_once_and_finishes_done(pool: PgPool) {
     let w = world(&pool).await;
-    let wrong_third_text = "Net R2,000.00 VAT R300.00 Total R2,301.00";
+    let wrong_third_text = "Net R2,000.00 VAT R300.00 Total R2,300.00 Total R2,301.00";
     let worker = worker_for(&[FIRST_OF_THREE, SECOND_OF_THREE, wrong_third_text]);
     let mut wrong_third = third_of_three();
     wrong_third.totals.gross = "2301.00".into();

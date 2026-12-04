@@ -755,16 +755,14 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
             let existing = ended.iter().find(|p| p.page == target.page);
 
             let (mut rung_before, mut attempts_before) = (target.rung_before, target.attempts_before);
-            if attempts_before == 0 {
-                if let Some((rung, attempt)) = self
-                    .store
-                    .last_page_call(tenant, document, target.page)
-                    .await
-                    .map_err(|e| store_failure(&e))?
-                {
-                    rung_before = usize::from(rung);
-                    attempts_before = attempt;
-                }
+            if let Some((rung, attempt)) = self
+                .store
+                .last_page_call(tenant, document, target.page)
+                .await
+                .map_err(|e| store_failure(&e))?
+            {
+                rung_before = usize::from(rung);
+                attempts_before = attempt;
             }
 
             let mut config = models.settings.router.clone();
