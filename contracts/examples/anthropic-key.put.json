@@ -5,14 +5,14 @@
   "request": {
     "content_type": "application/json",
     "body": {
-      "key": "sk-ant-api03-not-a-real-key"
+      "key": "example-anthropic-key-placeholder-4a9f"
     }
   },
   "response": {
     "status": 200,
     "content_type": "application/json",
     "body": {
-      "last4": "-key",
+      "last4": "4a9f",
       "models": [
         "claude-haiku-5.5",
         "claude-sonnet-4-5"
