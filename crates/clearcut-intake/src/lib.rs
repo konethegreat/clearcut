@@ -41,7 +41,7 @@ use clearcut_core::auth::{Principal, Scope};
 use clearcut_core::document::DocumentStatus;
 use clearcut_core::jobs::JobKind;
 use clearcut_objects::{ObjectKey, ObjectStore, PutLimits};
-use clearcut_store::{AuditEntry, DocId, NewDocument, NewJob, Store, TenantId};
+use clearcut_store::{AuditEntry, DocId, NewDocument, NewJob, OrphanDeleteError, Store, TenantId};
 use std::io::ErrorKind;
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -245,6 +245,13 @@ pub struct Limits {
     pub tenant_quota_bytes: u64,
 }
 
+/// Outcome of one orphan-file sweep pass.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OrphanSweepReport {
+    pub deleted: u64,
+    pub failed: u64,
+}
+
 /// Accepts uploads.
 pub struct Intake<O> {
     store: Store,
@@ -377,7 +384,13 @@ impl<O: ObjectStore> Intake<O> {
                 // Its content is new (a repeat would have been recognised as a
                 // duplicate), so this file belongs to nothing: remove it.
                 if stored.created {
-                    if let Err(error) = self.objects.delete(&stored.key).await {
+                    if let Err(error) = self
+                        .store
+                        .delete_orphan_file_if_unused(tenant, stored.key.as_str(), || {
+                            self.objects.delete(&stored.key)
+                        })
+                        .await
+                    {
                         tracing::warn!(%error, "a refused upload's file could not be removed");
                     }
                 }
@@ -513,11 +526,57 @@ impl<O: ObjectStore> Intake<O> {
                 clearcut_store::Error::DocumentBusy => IntakeError::Busy,
                 other => other.into(),
             })?;
-        if self.store.storage_key_in_use(tenant, &file.storage_key).await? {
-            return Ok(());
-        }
         let key = ObjectKey::parse(&file.storage_key).map_err(IntakeError::Storage)?;
-        self.objects.delete(&key).await.map_err(IntakeError::Storage)
+        self.store
+            .delete_orphan_file_if_unused(tenant, &file.storage_key, || self.objects.delete(&key))
+            .await
+            .map_err(|error| match error {
+                OrphanDeleteError::Store(err) => IntakeError::Database(err),
+                OrphanDeleteError::Object(err) => IntakeError::Storage(err),
+            })
+    }
+
+    /// Cleans up storage objects left behind by failed deletions whose retry time has arrived.
+    pub async fn sweep_orphan_files(&self, batch: u16) -> Result<OrphanSweepReport, IntakeError> {
+        let mut report = OrphanSweepReport::default();
+        let batch = batch.clamp(1, 1000);
+        loop {
+            let candidates = self.store.due_orphan_files(batch).await?;
+            let full_batch = candidates.len() == usize::from(batch);
+            let mut deleted_now = 0u64;
+            for (tenant, storage_key) in candidates {
+                let key = match ObjectKey::parse(&storage_key) {
+                    Ok(key) => key,
+                    Err(error) => {
+                        report.failed += 1;
+                        tracing::warn!(%error, tenant = %tenant.0, storage_key, "orphan sweep skipped invalid storage key");
+                        continue;
+                    }
+                };
+                match self
+                    .store
+                    .delete_orphan_file_if_unused(tenant, &storage_key, || self.objects.delete(&key))
+                    .await
+                {
+                    Ok(()) => {
+                        report.deleted += 1;
+                        deleted_now += 1;
+                    }
+                    Err(OrphanDeleteError::Object(error)) => {
+                        report.failed += 1;
+                        tracing::warn!(%error, tenant = %tenant.0, storage_key, "orphan sweep could not remove object");
+                    }
+                    Err(OrphanDeleteError::Store(error)) => {
+                        report.failed += 1;
+                        tracing::warn!(%error, tenant = %tenant.0, storage_key, "orphan sweep database error");
+                    }
+                }
+            }
+            if !full_batch || deleted_now == 0 {
+                break;
+            }
+        }
+        Ok(report)
     }
 
     fn too_large(&self) -> IntakeError {
