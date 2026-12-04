@@ -33,14 +33,18 @@
 
 use crate::call_log::to_new_model_call;
 use crate::month::month_start;
+use crate::repair::{
+    append_repair_note, has_repair_attempt, next_repair_rung, select_finding_repair_targets,
+    select_review_repair_targets, RepairOutcome, RepairTarget,
+};
 use crate::{needs_review, report_failure, store_failure, transient, Models, PipelineHandler, Step, Stop};
 use bytes::Bytes;
-use clearcut_core::assemble::assemble;
+use clearcut_core::assemble::{assemble, Assembled};
 use clearcut_core::cost::{BudgetCheck, Cost};
 use clearcut_core::duplicate::{self, DuplicateKey, EarlierDocument};
-use clearcut_core::escalation::{ConfidenceBasis, PageOutcome};
+use clearcut_core::escalation::{ConfidenceBasis, PageOutcome, ReviewReason};
 use clearcut_core::event::{Confidence, Event};
-use clearcut_core::extraction::{derive_events, Extraction};
+use clearcut_core::extraction::{derive_events, Derived, Extraction};
 use clearcut_core::jobs::{FailureKind, Progress};
 use clearcut_core::page_read::{PageRead, ROUTING_VERSION};
 use clearcut_core::reading::{ConversionContext, PageReading};
@@ -117,6 +121,48 @@ impl Tally {
             }
             PageState::InProgress { .. } => {}
         }
+    }
+}
+
+fn tally_pages(ended: &[StoredPage]) -> Tally {
+    let mut all = Tally::default();
+    for page in ended {
+        all.add(&page.state);
+    }
+    all
+}
+
+#[derive(Default)]
+struct RepairAudit {
+    pages: Vec<u32>,
+    rungs_before: Vec<usize>,
+    rungs_after: Vec<Option<usize>>,
+    cost: Cost,
+    any_ran: bool,
+    any_budget_refusal: bool,
+    any_no_rung: bool,
+}
+
+fn page_state_from_result(result: &PageResult) -> Step<PageState> {
+    let kept = |basis: ConfidenceBasis| -> Option<KeptReading> {
+        let (reading, origin) = (result.reading.clone()?, result.reading_from.clone()?);
+        Some(KeptReading {
+            rung: u8::try_from(origin.rung).unwrap_or(u8::MAX),
+            attempt: origin.attempt,
+            confidence: basis,
+            model: origin.model,
+            reading,
+        })
+    };
+    match &result.outcome {
+        PageOutcome::Read { confidence, .. } => match kept(*confidence) {
+            Some(kept) => Ok(PageState::Read(kept)),
+            None => Err(needs_review("the router's result for a page was incomplete")),
+        },
+        PageOutcome::NeedsReview { reason, .. } => Ok(PageState::NeedsReview {
+            reason: *reason,
+            draft: kept(ConfidenceBasis::Unresolved),
+        }),
     }
 }
 
@@ -358,7 +404,17 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
             self.progress(ctx, done, pages, "reading the pages").await?;
         }
 
-        self.finish_reading(ctx, tenant, document, pages).await
+        self.finish_reading(
+            ctx,
+            job,
+            bytes,
+            &reads,
+            models,
+            &mut budget,
+            &mut calls_left,
+            &mut unavailable,
+        )
+        .await
     }
 
     /// Learns from the pages that ended in an earlier run, in page order.
@@ -466,26 +522,7 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
         page: u32,
         result: &PageResult,
     ) -> Step<PageState> {
-        let kept = |basis: ConfidenceBasis| -> Option<KeptReading> {
-            let (reading, origin) = (result.reading.clone()?, result.reading_from.clone()?);
-            Some(KeptReading {
-                rung: u8::try_from(origin.rung).unwrap_or(u8::MAX),
-                attempt: origin.attempt,
-                confidence: basis,
-                model: origin.model,
-                reading,
-            })
-        };
-        let state = match &result.outcome {
-            PageOutcome::Read { confidence, .. } => match kept(*confidence) {
-                Some(kept) => PageState::Read(kept),
-                None => return Err(needs_review("the router's result for a page was incomplete")),
-            },
-            PageOutcome::NeedsReview { reason, .. } => PageState::NeedsReview {
-                reason: *reason,
-                draft: kept(ConfidenceBasis::Unresolved),
-            },
-        };
+        let state = page_state_from_result(result)?;
         let notes = page_notes(&result.outcome, result.text_dropped_bytes, result.parts.as_ref());
         let details = PageDetails {
             problems: serde_json::to_value(&result.problems).unwrap_or_else(|_| json!([])),
@@ -501,34 +538,148 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
         Ok(state)
     }
 
-    /// Audits the reading, saves the checkpoint and ends the job.
+    /// Audits the reading, runs at most one bounded repair round if triggered, saves the
+    /// checkpoint, and ends the job.
+    #[allow(clippy::too_many_arguments)]
     async fn finish_reading(
         &self,
         ctx: &JobContext,
-        tenant: TenantId,
-        document: DocId,
-        pages: u32,
+        job: &Job,
+        bytes: &Bytes,
+        reads: &[PageRead],
+        models: &Models<M>,
+        budget: &mut BudgetCheck,
+        calls_left: &mut u32,
+        unavailable: &mut Vec<String>,
     ) -> Step<Finished> {
+        let (tenant, document) = (job.tenant, job.document);
+        let pages = u32::try_from(reads.len()).unwrap_or(u32::MAX);
         // Every page has ended; this run may have ended some of them, so count them all again.
-        let ended = self
+        let mut ended = self
             .store
             .load_page_readings(tenant, document)
             .await
             .map_err(|e| store_failure(&e))?;
-        let mut all = Tally::default();
-        for page in &ended {
-            all.add(&page.state);
-        }
+        let mut all = tally_pages(&ended);
         if u32::try_from(ended.len()) != Ok(pages) || all.read + all.review != pages {
             return Err(transient("not every page has ended"));
         }
 
+        let already_repaired = has_repair_attempt(&ended);
+        let mut repair_audit: Option<RepairAudit> = None;
+
+        if all.review > 0 && !already_repaired {
+            let targets = select_review_repair_targets(&ended);
+            if !targets.is_empty() {
+                let round = self
+                    .run_repair_round(
+                        job,
+                        bytes,
+                        reads,
+                        models,
+                        &ended,
+                        &targets,
+                        budget,
+                        calls_left,
+                        unavailable,
+                    )
+                    .await?;
+                repair_audit = Some(round);
+                ended = self
+                    .store
+                    .load_page_readings(tenant, document)
+                    .await
+                    .map_err(|e| store_failure(&e))?;
+                all = tally_pages(&ended);
+            }
+        }
+
         // A document whose pages were all read is put together, checked and turned into events.
         let completion = if all.review == 0 {
-            Some(self.complete(tenant, document, &ended).await?)
+            let (assembled, derived) = self.assemble_and_validate(tenant, document, &ended).await?;
+            if !already_repaired && repair_audit.is_none() {
+                let targets = select_finding_repair_targets(
+                    &ended,
+                    &assembled.extraction,
+                    &derived.validation.findings,
+                );
+                if !targets.is_empty() {
+                    let round = self
+                        .run_repair_round(
+                            job,
+                            bytes,
+                            reads,
+                            models,
+                            &ended,
+                            &targets,
+                            budget,
+                            calls_left,
+                            unavailable,
+                        )
+                        .await?;
+                    repair_audit = Some(round);
+                    ended = self
+                        .store
+                        .load_page_readings(tenant, document)
+                        .await
+                        .map_err(|e| store_failure(&e))?;
+                    all = tally_pages(&ended);
+                    if all.review == 0 {
+                        let (assembled2, derived2) =
+                            self.assemble_and_validate(tenant, document, &ended).await?;
+                        Some(
+                            self.append_completion_events(tenant, document, &ended, assembled2, derived2)
+                                .await?,
+                        )
+                    } else {
+                        None
+                    }
+                } else {
+                    Some(
+                        self.append_completion_events(tenant, document, &ended, assembled, derived)
+                            .await?,
+                    )
+                }
+            } else {
+                Some(
+                    self.append_completion_events(tenant, document, &ended, assembled, derived)
+                        .await?,
+                )
+            }
         } else {
             None
         };
+
+        if let Some(round) = repair_audit {
+            let outcome = if !round.any_ran && round.any_budget_refusal {
+                RepairOutcome::RefusedByBudget
+            } else if !round.any_ran && round.any_no_rung {
+                RepairOutcome::NoRung
+            } else if completion.as_ref().is_some_and(Completion::is_done) {
+                RepairOutcome::Fixed
+            } else {
+                RepairOutcome::StillBlocking
+            };
+            self.store
+                .record_audit(
+                    tenant,
+                    &AuditEntry {
+                        actor: json!({ "type": "system" }),
+                        action: "document.repaired".to_string(),
+                        subject_type: "document".to_string(),
+                        subject_id: document.0.to_string(),
+                        detail: json!({
+                            "pages": round.pages,
+                            "rungs_before": round.rungs_before,
+                            "rungs_after": round.rungs_after,
+                            "cost_rand_cents": round.cost.rand_cents_ceil(),
+                            "outcome": outcome.as_str(),
+                        }),
+                    },
+                )
+                .await
+                .map_err(|e| store_failure(&e))?;
+        }
 
         let first_end = ctx
             .checkpoint()
@@ -574,10 +725,162 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
         })
     }
 
-    /// Puts the pages of a document that was read together, checks the whole, and stores its
-    /// events. The events are stored even when the checks found something (the events say
-    /// what), and the job then ends for review instead of done.
-    async fn complete(&self, tenant: TenantId, document: DocId, ended: &[StoredPage]) -> Step<Completion> {
+    #[allow(clippy::too_many_arguments)]
+    async fn run_repair_round(
+        &self,
+        job: &Job,
+        bytes: &Bytes,
+        reads: &[PageRead],
+        models: &Models<M>,
+        ended: &[StoredPage],
+        targets: &[RepairTarget],
+        budget: &mut BudgetCheck,
+        calls_left: &mut u32,
+        unavailable: &mut Vec<String>,
+    ) -> Step<RepairAudit> {
+        let (tenant, document) = (job.tenant, job.document);
+        let pages = u32::try_from(reads.len()).unwrap_or(u32::MAX);
+        let mut audit = RepairAudit::default();
+
+        for target in targets {
+            let Some(read) = reads.iter().find(|r| r.page() == target.page) else {
+                continue;
+            };
+            let existing = ended.iter().find(|p| p.page == target.page);
+
+            let (mut rung_before, mut attempts_before) = (target.rung_before, target.attempts_before);
+            if let Some((rung, attempt)) = self
+                .store
+                .last_page_call(tenant, document, target.page)
+                .await
+                .map_err(|e| store_failure(&e))?
+            {
+                rung_before = usize::from(rung);
+                attempts_before = attempt;
+            }
+
+            let mut config = models.settings.router.clone();
+            if !unavailable.is_empty() {
+                let names: Vec<&str> = unavailable.iter().map(String::as_str).collect();
+                config.policy = config.policy.without_models(&names);
+            }
+
+            let Some(start_rung) = next_repair_rung(&config.policy, rung_before) else {
+                audit.any_no_rung = true;
+                audit.pages.push(target.page);
+                audit.rungs_before.push(rung_before);
+                audit.rungs_after.push(None);
+                continue;
+            };
+
+            let mut established = Established::default();
+            let prefix: Vec<PageRead> = reads.iter().filter(|r| r.page() < target.page).cloned().collect();
+            self.replay(document, &prefix, ended, &mut established);
+
+            let task = self.task(job, bytes, read, pages, &established)?;
+            let router = Router::new(models.provider.clone(), self.worker.clone(), config);
+            let sink = StoreCallSink {
+                store: &self.store,
+                tenant,
+                job: job.id,
+                document,
+                page: target.page,
+            };
+
+            match router
+                .repair_page_with_sink(
+                    &task,
+                    start_rung,
+                    attempts_before,
+                    &target.failure,
+                    budget,
+                    *calls_left,
+                    &sink,
+                )
+                .await
+            {
+                PageRun::Finished(result) => {
+                    *calls_left = allowance_after(*calls_left, counted_calls(&result), result.parts.as_ref());
+                    audit.cost = audit.cost.saturating_add(result.spent);
+                    for model in &result.unavailable_models {
+                        if !unavailable.contains(model) {
+                            unavailable.push(model.clone());
+                        }
+                    }
+
+                    if result.budget_stop.is_some()
+                        || matches!(
+                            result.outcome,
+                            PageOutcome::NeedsReview {
+                                reason: ReviewReason::Budget,
+                                ..
+                            }
+                        )
+                    {
+                        audit.any_budget_refusal = true;
+                        audit.pages.push(target.page);
+                        audit.rungs_before.push(rung_before);
+                        audit.rungs_after.push(None);
+                        continue;
+                    }
+                    if matches!(
+                        result.outcome,
+                        PageOutcome::NeedsReview {
+                            reason: ReviewReason::NoRungAvailable,
+                            ..
+                        }
+                    ) {
+                        audit.any_no_rung = true;
+                        audit.pages.push(target.page);
+                        audit.rungs_before.push(rung_before);
+                        audit.rungs_after.push(None);
+                        continue;
+                    }
+
+                    audit.any_ran = true;
+                    let rung_used = result.reading_from.as_ref().map_or(start_rung, |o| o.rung);
+                    audit.pages.push(target.page);
+                    audit.rungs_before.push(rung_before);
+                    audit.rungs_after.push(Some(rung_used));
+
+                    let existing_notes = existing
+                        .map(|p| p.details.notes.clone())
+                        .unwrap_or_else(|| json!([]));
+                    let state = page_state_from_result(&result)?;
+                    let details = PageDetails {
+                        problems: serde_json::to_value(&result.problems).unwrap_or_else(|_| json!([])),
+                        findings: serde_json::to_value(&result.findings).unwrap_or_else(|_| json!([])),
+                        notes: append_repair_note(&existing_notes, rung_used),
+                        unconfirmed: result.unconfirmed.clone(),
+                        injection_suspected: result.injection_suspected.clone(),
+                    };
+                    self.store
+                        .replace_page_reading(tenant, document, target.page, &state, &details)
+                        .await
+                        .map_err(|e| store_failure(&e))?;
+                }
+                PageRun::Interrupted(interruption) => {
+                    if interruption.key_rejected {
+                        self.key_was_rejected(tenant).await;
+                    }
+                    return Err(Stop::Failed(Failure {
+                        kind: interruption.failure,
+                        message: interruption.message,
+                        retry_after: interruption.retry_after,
+                    }));
+                }
+            }
+        }
+
+        Ok(audit)
+    }
+
+    async fn assemble_and_validate(
+        &self,
+        tenant: TenantId,
+        document: DocId,
+        ended: &[StoredPage],
+    ) -> Step<(Assembled, Derived)> {
         let mut established = Established::default();
         let mut extractions = Vec::new();
         for page in ended {
@@ -598,6 +901,22 @@ impl<O: ObjectStore + 'static, P: DocumentProcessor, M: ModelProvider> PipelineH
             .map_err(|e| store_failure(&e))?;
         let derived = derive_events(&assembled.extraction, NonZeroU32::MIN, &earlier)
             .map_err(|_| needs_review("events could not be made from the reading"))?;
+        Ok((assembled, derived))
+    }
+
+    async fn append_completion_events(
+        &self,
+        tenant: TenantId,
+        document: DocId,
+        ended: &[StoredPage],
+        assembled: Assembled,
+        derived: Derived,
+    ) -> Step<Completion> {
+        let earlier = self
+            .store
+            .load_events(tenant, document)
+            .await
+            .map_err(|e| store_failure(&e))?;
         let mut events = derived.events;
         if let Some(duplicate) = self
             .possible_duplicate(tenant, document, &assembled.extraction, &earlier)

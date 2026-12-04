@@ -41,6 +41,8 @@ pub enum CallKind {
     RetryTruncated,
     /// The answer was not valid against the schema; the same rung once more.
     RetryInvalid,
+    /// A bounded document-level repair round (Slice C).
+    Repair,
 }
 
 /// One call to make.
@@ -308,6 +310,49 @@ impl PageReader {
             reader.review(ReviewReason::CallCap)
         } else {
             reader.issue(CallKind::First)
+        };
+        (reader, step)
+    }
+
+    /// Resumes a page at `from_rung` for a bounded document-level repair round (ADR-0018 section 3,
+    /// Slice C). Skips every rung below `from_rung` and labels the first call [`CallKind::Repair`].
+    pub fn resume_at(
+        policy: &RouterPolicy,
+        from_rung: usize,
+        document_calls_left: u32,
+        attempts_before: u32,
+    ) -> (PageReader, Step) {
+        let rungs: Vec<Planned> = policy
+            .rungs()
+            .iter()
+            .enumerate()
+            .filter(|(index, rung)| rung.enabled && *index >= from_rung)
+            .map(|(index, rung)| Planned {
+                index,
+                rung: rung.clone(),
+                retry_ceiling: policy.retry_ceiling_for(&rung.model),
+            })
+            .collect();
+        let mut reader = PageReader {
+            rungs,
+            ceiling: policy.answer_ceiling(),
+            truncation_ceiling: policy.truncation_ceiling(),
+            call_limit: policy.max_calls_per_page().min(document_calls_left),
+            position: 0,
+            calls_made: 0,
+            issued: attempts_before,
+            invalid_retried: false,
+            cap_override: None,
+            best: None,
+            pending: None,
+            finished: None,
+        };
+        let step = if reader.rungs.is_empty() {
+            reader.review(ReviewReason::NoRungAvailable)
+        } else if reader.calls_made >= reader.call_limit {
+            reader.review(ReviewReason::CallCap)
+        } else {
+            reader.issue(CallKind::Repair)
         };
         (reader, step)
     }

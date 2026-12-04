@@ -145,6 +145,7 @@ async fn an_escalation_names_where_it_came_from_and_why(pool: PgPool) {
         },
         CallKind::RetryTruncated,
         CallKind::RetryInvalid,
+        CallKind::Repair,
     ];
     let calls: Vec<NewModelCall> = kinds
         .into_iter()
@@ -172,6 +173,7 @@ async fn an_escalation_names_where_it_came_from_and_why(pool: PgPool) {
             ),
             ("retry_truncated".to_string(), None, None),
             ("retry_invalid".to_string(), None, None),
+            ("repair".to_string(), None, None),
         ]
     );
 }

@@ -377,6 +377,34 @@ impl Store {
         state: &PageState,
         details: &PageDetails,
     ) -> Result<()> {
+        self.upsert_page_reading(tenant, document, page, state, details, false)
+            .await
+    }
+
+    /// Stores a repaired reading for `page` of `document`, overwriting a finished row
+    /// (`read` or `needs_review`). Only the bounded document-level repair round (Slice C)
+    /// uses this; [`Store::save_page_reading`] keeps refusing to overwrite finished pages.
+    pub async fn replace_page_reading(
+        &self,
+        tenant: TenantId,
+        document: DocId,
+        page: u32,
+        state: &PageState,
+        details: &PageDetails,
+    ) -> Result<()> {
+        self.upsert_page_reading(tenant, document, page, state, details, true)
+            .await
+    }
+
+    async fn upsert_page_reading(
+        &self,
+        tenant: TenantId,
+        document: DocId,
+        page: u32,
+        state: &PageState,
+        details: &PageDetails,
+        allow_overwrite_finished: bool,
+    ) -> Result<()> {
         if page == 0 {
             return Err(Error::InvalidPageReading("pages start at 1"));
         }
@@ -387,7 +415,19 @@ impl Store {
         let columns = columns(state);
         let mut tx = self.begin(tenant).await?;
         require_document(&mut *tx, tenant, document).await?;
-        let saved = sqlx::query(
+        let sql = if allow_overwrite_finished {
+            "insert into page_readings \
+             (tenant_id, document_id, page, state, carry, review_reason, rung, attempt, confidence_basis, \
+              model, reading, problems, findings, notes, unconfirmed, injection_suspected) \
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) \
+             on conflict (document_id, page) do update set \
+               state = excluded.state, carry = excluded.carry, review_reason = excluded.review_reason, \
+               rung = excluded.rung, attempt = excluded.attempt, \
+               confidence_basis = excluded.confidence_basis, model = excluded.model, \
+               reading = excluded.reading, problems = excluded.problems, findings = excluded.findings, \
+               notes = excluded.notes, unconfirmed = excluded.unconfirmed, \
+               injection_suspected = excluded.injection_suspected, updated_at = now()"
+        } else {
             "insert into page_readings \
              (tenant_id, document_id, page, state, carry, review_reason, rung, attempt, confidence_basis, \
               model, reading, problems, findings, notes, unconfirmed, injection_suspected) \
@@ -399,27 +439,28 @@ impl Store {
                reading = excluded.reading, problems = excluded.problems, findings = excluded.findings, \
                notes = excluded.notes, unconfirmed = excluded.unconfirmed, \
                injection_suspected = excluded.injection_suspected, updated_at = now() \
-             where page_readings.state = 'in_progress'",
-        )
-        .bind(tenant.0)
-        .bind(document.0)
-        .bind(page)
-        .bind(columns.state)
-        .bind(columns.carry)
-        .bind(columns.review_reason)
-        .bind(columns.kept.map(|kept| i16::from(kept.rung)))
-        // Checked above to be 1 to 50.
-        .bind(columns.kept.map(|kept| kept.attempt.cast_signed()))
-        .bind(columns.kept.map(|kept| kept.confidence.as_str()))
-        .bind(columns.kept.map(|kept| kept.model.as_str()))
-        .bind(columns.kept.map(|kept| &kept.reading))
-        .bind(&details.problems)
-        .bind(&details.findings)
-        .bind(&details.notes)
-        .bind(&details.unconfirmed)
-        .bind(&details.injection_suspected)
-        .execute(&mut *tx)
-        .await;
+             where page_readings.state = 'in_progress'"
+        };
+        let saved = sqlx::query(sql)
+            .bind(tenant.0)
+            .bind(document.0)
+            .bind(page)
+            .bind(columns.state)
+            .bind(columns.carry)
+            .bind(columns.review_reason)
+            .bind(columns.kept.map(|kept| i16::from(kept.rung)))
+            // Checked above to be 1 to 50.
+            .bind(columns.kept.map(|kept| kept.attempt.cast_signed()))
+            .bind(columns.kept.map(|kept| kept.confidence.as_str()))
+            .bind(columns.kept.map(|kept| kept.model.as_str()))
+            .bind(columns.kept.map(|kept| &kept.reading))
+            .bind(&details.problems)
+            .bind(&details.findings)
+            .bind(&details.notes)
+            .bind(&details.unconfirmed)
+            .bind(&details.injection_suspected)
+            .execute(&mut *tx)
+            .await;
         let saved = match saved {
             Ok(saved) => saved,
             // The shape was checked above, so what is left of a failed check is a size: number-heavy

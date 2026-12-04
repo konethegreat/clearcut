@@ -41,6 +41,7 @@
 mod call_log;
 mod month;
 mod read;
+mod repair;
 
 pub use month::{month_start, SOUTH_AFRICA_OFFSET_SECONDS};
 pub use read::READ_STAGE;

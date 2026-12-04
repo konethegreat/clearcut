@@ -950,6 +950,51 @@ async fn a_person_confirms_a_page_that_waits_for_review_once_and_only_then(pool:
     ));
 }
 
+#[sqlx::test]
+async fn replace_page_reading_overwrites_a_finished_page_while_save_still_refuses(pool: PgPool) {
+    let (store, tenant, doc) = setup(&pool).await;
+    let first = kept(0, 1, ConfidenceBasis::TextConfirmed);
+    store
+        .save_page_reading(
+            tenant,
+            doc,
+            1,
+            &PageState::Read(first.clone()),
+            &PageDetails::default(),
+        )
+        .await
+        .unwrap();
+
+    let second = kept(1, 2, ConfidenceBasis::TextConfirmed);
+    // Normal save still refuses to overwrite a finished row.
+    let err = store
+        .save_page_reading(
+            tenant,
+            doc,
+            1,
+            &PageState::Read(second.clone()),
+            &PageDetails::default(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::PageReadingFinished));
+
+    // replace_page_reading overwrites it cleanly.
+    let repair_details = PageDetails {
+        notes: json!([{ "type": "repair_attempted", "rung": 1 }]),
+        ..PageDetails::default()
+    };
+    store
+        .replace_page_reading(tenant, doc, 1, &PageState::Read(second.clone()), &repair_details)
+        .await
+        .unwrap();
+
+    let loaded = store.load_page_readings(tenant, doc).await.unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].state, PageState::Read(second));
+    assert_eq!(loaded[0].details.notes, repair_details.notes);
+}
+
 #[test]
 fn coverage_from_pages_counts_banded_failed_dropped_and_uncertain_seams() {
     let pages = vec![

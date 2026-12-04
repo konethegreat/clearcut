@@ -606,6 +606,8 @@ struct Run {
     unavailable: Vec<String>,
     budget_stop: Option<BudgetStop>,
     injection: Vec<String>,
+    /// Failure report supplied by a document-level repair round (Slice C).
+    repair_report: Option<FailureReport>,
 }
 
 impl Run {
@@ -715,6 +717,95 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
             .await
     }
 
+    /// Re-reads one page starting at `start_rung` with a document-level failure report (Slice C).
+    pub async fn repair_page(
+        &self,
+        task: &PageTask,
+        start_rung: usize,
+        attempts_before: u32,
+        failure: &FailureReport,
+        budget: &mut BudgetCheck,
+        document_calls_left: u32,
+    ) -> PageRun {
+        self.repair_page_with_sink(
+            task,
+            start_rung,
+            attempts_before,
+            failure,
+            budget,
+            document_calls_left,
+            &NoCallSink,
+        )
+        .await
+    }
+
+    /// Re-reads one page starting at `start_rung` with a document-level failure report, calling
+    /// `sink` as each call completes (Slice C).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn repair_page_with_sink<S: CallSink>(
+        &self,
+        task: &PageTask,
+        start_rung: usize,
+        attempts_before: u32,
+        failure: &FailureReport,
+        budget: &mut BudgetCheck,
+        document_calls_left: u32,
+        sink: &S,
+    ) -> PageRun {
+        let (machine, mut step) = PageReader::resume_at(
+            &self.config.policy,
+            start_rung,
+            document_calls_left,
+            attempts_before,
+        );
+        let mut run = Run {
+            machine,
+            best: None,
+            last: None,
+            material: None,
+            part: None,
+            parts: None,
+            parts_stored: false,
+            pictures: Vec::new(),
+            calls: Vec::new(),
+            spent: Cost::ZERO,
+            unavailable: Vec::new(),
+            budget_stop: None,
+            injection: Vec::new(),
+            repair_report: Some(failure.clone()),
+        };
+        if run.material.is_none() && !run.machine.is_done() {
+            match self.fetch_material(task).await {
+                Ok(material) => run.material = Some(material),
+                Err(trouble) => {
+                    return PageRun::Interrupted(Box::new(run.into_interruption(trouble)));
+                }
+            }
+        }
+        loop {
+            let plan = match step {
+                Step::Done(outcome) => {
+                    return PageRun::Finished(Box::new(self.finish(run, task, outcome)));
+                }
+                Step::Call(plan) => plan,
+            };
+            match self.attempt(&mut run, task, &plan, budget, sink).await {
+                Ok(attempted) => {
+                    step = run.machine.on_outcome(attempted.outcome);
+                    if let Some(kept) = attempted.kept {
+                        if run.machine.best_attempt() == Some(kept.attempt) {
+                            run.best = Some(kept.clone());
+                        }
+                        run.last = Some(kept);
+                    }
+                }
+                Err(trouble) => {
+                    return PageRun::Interrupted(Box::new(run.into_interruption(trouble)));
+                }
+            }
+        }
+    }
+
     /// Reads one page, calling `sink` as each call completes so a crash mid-page does not lose
     /// what was already spent.
     pub async fn read_page_with_sink<S: CallSink>(
@@ -760,6 +851,7 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
             unavailable: Vec::new(),
             budget_stop: None,
             injection: Vec::new(),
+            repair_report: None,
         };
         let injected = run
             .parts
@@ -1262,7 +1354,11 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
             }),
         };
         let view = view_of(task, material, part.as_ref());
-        let report = failure_report(task, &view, run.last.as_ref());
+        let report = if plan.kind == CallKind::Repair {
+            run.repair_report.clone()
+        } else {
+            failure_report(task, &view, run.last.as_ref())
+        };
         let pack = match build_pack(&settings, &input, &task.context, report.as_ref(), masker) {
             Ok(pack) => pack,
             Err(PackError::CannotBeSentSafely(_)) => {

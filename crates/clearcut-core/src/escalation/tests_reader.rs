@@ -1031,3 +1031,74 @@ fn a_part_reader_numbers_its_attempts_after_the_page_s_earlier_calls() {
     assert_eq!(plan.attempt, 3, "the page's earlier calls are counted");
     assert_eq!(reader.attempts_issued(), 3);
 }
+
+#[test]
+fn resume_at_skips_lower_rungs_and_labels_the_first_call_repair() {
+    let policy = RouterPolicy::default_ladder();
+    let (mut reader, step) = PageReader::resume_at(&policy, 1, 5, 1);
+    let plan = call(&step);
+    assert_eq!(plan.rung, 1);
+    assert_eq!(plan.attempt, 2);
+    assert_eq!(plan.kind, CallKind::Repair);
+
+    let step = reader.on_outcome(accept());
+    let Step::Done(PageOutcome::Read { rung, attempt, .. }) = step else {
+        panic!("accepted repair finishes the page");
+    };
+    assert_eq!(rung, 1);
+    assert_eq!(attempt, 2);
+}
+
+#[test]
+fn resume_at_respects_disabled_rungs_and_caps() {
+    let base = RouterPolicy::default_ladder();
+    let policy = base.with_enabled("claude-sonnet-5-5", false).unwrap();
+    let (_reader, step) = PageReader::resume_at(&policy, 1, 5, 1);
+    let plan = call(&step);
+    assert_eq!(plan.rung, 2, "disabled rung 1 is skipped to rung 2");
+    assert_eq!(plan.kind, CallKind::Repair);
+
+    let (_reader, step) = PageReader::resume_at(&policy, 10, 5, 0);
+    assert!(matches!(
+        step,
+        Step::Done(PageOutcome::NeedsReview {
+            reason: ReviewReason::NoRungAvailable,
+            ..
+        })
+    ));
+
+    let (_reader, step) = PageReader::resume_at(&policy, 1, 0, 1);
+    assert!(matches!(
+        step,
+        Step::Done(PageOutcome::NeedsReview {
+            reason: ReviewReason::CallCap,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn resume_at_top_rung_retries_once_then_ends_top_rung_failed() {
+    let policy = RouterPolicy::default_ladder();
+    let top = policy
+        .rungs()
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.enabled)
+        .map(|(i, _)| i)
+        .max()
+        .unwrap();
+    let (mut reader, step) = PageReader::resume_at(&policy, top, 5, 3);
+    let plan = call(&step);
+    assert_eq!(plan.rung, top);
+    assert_eq!(plan.kind, CallKind::Repair);
+
+    let step = reader.on_outcome(escalate(1));
+    assert!(matches!(
+        step,
+        Step::Done(PageOutcome::NeedsReview {
+            reason: ReviewReason::TopRungFailed,
+            ..
+        })
+    ));
+}
