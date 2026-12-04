@@ -146,3 +146,15 @@ test("the error for a bad id never repeats the key", async () => {
     (e: unknown) => e instanceof TypeError && !e.message.includes("ccut_"),
   );
 });
+
+test("cancelJob generates an Idempotency-Key or uses the caller-supplied key", async () => {
+  const { calls, impl } = recorder(reply({ job: { ...JOB_BODY, state: "cancelled" } }));
+  const client = clientWith(impl);
+
+  await client.cancelJob(JOB);
+  const generated = headerOf(calls[0]!.init, "idempotency-key");
+  assert.ok(generated !== undefined && /^[0-9a-f-]{36}$/i.test(generated));
+
+  await client.cancelJob(JOB, { idempotencyKey: "cancel-1" });
+  assert.equal(headerOf(calls[1]!.init, "idempotency-key"), "cancel-1");
+});

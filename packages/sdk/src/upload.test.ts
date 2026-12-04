@@ -132,3 +132,15 @@ test("JSON calls still send JSON after the change", async () => {
   await clientWith(impl).calculate({ number: "1", currency: "ZAR", status: "draft", lines: [] });
   assert.equal(headerOf(calls[0]!.init, "content-type"), "application/json");
 });
+
+test("uploadDocument generates an Idempotency-Key or uses the caller-supplied key", async () => {
+  const { calls, impl } = recorder(created);
+  const client = clientWith(impl);
+
+  await client.uploadDocument(PDF, { contentType: "application/pdf" });
+  const generated = headerOf(calls[0]!.init, "idempotency-key");
+  assert.ok(generated !== undefined && /^[0-9a-f-]{36}$/i.test(generated));
+
+  await client.uploadDocument(PDF, { contentType: "application/pdf", idempotencyKey: "upload-1" });
+  assert.equal(headerOf(calls[1]!.init, "idempotency-key"), "upload-1");
+});
