@@ -1,7 +1,7 @@
 // Written by Kone Tshivhinda & Claude
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ClearCutClient, ClearCutError } from "./client.js";
+import { ClearCutClient, ClearCutError, isTextExportFormat } from "./client.js";
 import type { PageReading } from "./types.js";
 
 const KEY = `ccut_${"a".repeat(32)}_${"b".repeat(64)}`;
@@ -170,6 +170,58 @@ test("an unknown export format is refused before any request", async () => {
   assert.equal(calls.length, 0);
 });
 
+test("isTextExportFormat distinguishes text formats from binary formats", () => {
+  for (const fmt of ["json", "csv", "md", "html", "txt"] as const) {
+    assert.equal(isTextExportFormat(fmt), true);
+  }
+  for (const fmt of ["xlsx", "docx", "pdf"] as const) {
+    assert.equal(isTextExportFormat(fmt), false);
+  }
+});
+
+test("exportDocumentUrl builds a validated export URL", () => {
+  const client = new ClearCutClient({ baseUrl: "http://x", apiKey: KEY });
+  assert.equal(client.exportDocumentUrl(DOC), `http://x/v1/documents/${DOC}/export?format=json`);
+  assert.equal(
+    client.exportDocumentUrl(DOC, { format: "pdf" }),
+    `http://x/v1/documents/${DOC}/export?format=pdf`,
+  );
+  assert.throws(() => client.exportDocumentUrl("not-a-uuid"), TypeError);
+  assert.throws(() => client.exportDocumentUrl(DOC, { format: "exe" as never }), TypeError);
+});
+
+test("exportDocumentText decodes text exports and refuses binary formats before any request", async () => {
+  const { calls, impl } = recorder(
+    () => new Response("event_id,date\ne1,2026-10-01\n", { status: 200, headers: { "content-type": "text/csv" } }),
+  );
+  const client = clientWith(impl);
+  const csv = await client.exportDocumentText(DOC, { format: "csv" });
+  assert.equal(csv, "event_id,date\ne1,2026-10-01\n");
+  assert.equal(new URL(calls[0]!.url).searchParams.get("format"), "csv");
+
+  await assert.rejects(client.exportDocumentText(DOC, { format: "pdf" as never }), TypeError);
+  await assert.rejects(client.exportDocumentText(DOC, { format: "xlsx" as never }), TypeError);
+  assert.equal(calls.length, 1);
+});
+
+test("exportDocumentJson fetches and parses the canonical JSON export", async () => {
+  const payload = {
+    document: { id: DOC, status: "done", page_count: 1, original_filename: "march.pdf" },
+    events: [],
+    report: { mode: "grouped_report", sections: [] },
+  };
+  const { calls, impl } = recorder(
+    () =>
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+  );
+  const parsed = await clientWith(impl).exportDocumentJson(DOC);
+  assert.deepEqual(parsed, payload);
+  assert.equal(new URL(calls[0]!.url).searchParams.get("format"), "json");
+});
+
 // ---------- review ----------
 
 test("getReviewQueue returns the pages waiting for a person", async () => {
@@ -292,9 +344,35 @@ test("every document call refuses an id that is not a UUID before any request", 
     await assert.rejects(client.getEvents(id), TypeError, JSON.stringify(id));
     await assert.rejects(client.getReport(id), TypeError, JSON.stringify(id));
     await assert.rejects(client.exportDocument(id), TypeError, JSON.stringify(id));
+    await assert.rejects(client.exportDocumentText(id), TypeError, JSON.stringify(id));
+    await assert.rejects(client.exportDocumentJson(id), TypeError, JSON.stringify(id));
     await assert.rejects(client.getReviewQueue(id), TypeError, JSON.stringify(id));
     await assert.rejects(client.confirmPage(id, 1, READING), TypeError, JSON.stringify(id));
     await assert.rejects(client.deleteDocument(id), TypeError, JSON.stringify(id));
   }
   assert.equal(calls.length, 0);
+});
+
+test("mutating document and key calls send Idempotency-Key (generated or caller-supplied)", async () => {
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const { calls, impl } = recorder(reply({ job_id: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" }));
+  const client = clientWith(impl);
+
+  await client.confirmPage(DOC, 1, READING);
+  await client.confirmPage(DOC, 1, READING, { idempotencyKey: "confirm-1" });
+  await client.deleteDocument(DOC);
+  await client.deleteDocument(DOC, { idempotencyKey: "delete-1" });
+  await client.setAnthropicKey(ANTHROPIC_KEY);
+  await client.setAnthropicKey(ANTHROPIC_KEY, { idempotencyKey: "set-key-1" });
+  await client.removeAnthropicKey();
+  await client.removeAnthropicKey({ idempotencyKey: "rm-key-1" });
+
+  assert.ok(uuidRe.test(headerOf(calls[0]!.init, "idempotency-key") ?? ""));
+  assert.equal(headerOf(calls[1]!.init, "idempotency-key"), "confirm-1");
+  assert.ok(uuidRe.test(headerOf(calls[2]!.init, "idempotency-key") ?? ""));
+  assert.equal(headerOf(calls[3]!.init, "idempotency-key"), "delete-1");
+  assert.ok(uuidRe.test(headerOf(calls[4]!.init, "idempotency-key") ?? ""));
+  assert.equal(headerOf(calls[5]!.init, "idempotency-key"), "set-key-1");
+  assert.ok(uuidRe.test(headerOf(calls[6]!.init, "idempotency-key") ?? ""));
+  assert.equal(headerOf(calls[7]!.init, "idempotency-key"), "rm-key-1");
 });
