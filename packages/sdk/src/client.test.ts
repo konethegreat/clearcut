@@ -124,3 +124,39 @@ test("the default address is the local server", async () => {
   await new ClearCutClient({ fetch: impl }).health();
   assert.equal(calls[0]?.url, "http://127.0.0.1:8080/health");
 });
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+test("calculate generates an Idempotency-Key when omitted and forwards a caller key", async () => {
+  const { calls, impl } = recorder(() => new Response("{}", { status: 200 }));
+  const client = new ClearCutClient({ baseUrl: "http://x", fetch: impl, apiKey: KEY });
+
+  await client.calculate(EMPTY_INVOICE as never);
+  const autoKey = headerOf(calls[0]!.init, "idempotency-key");
+  assert.ok(autoKey !== undefined && UUID_RE.test(autoKey));
+
+  await client.calculate(EMPTY_INVOICE as never, { idempotencyKey: "calc-req-1" });
+  assert.equal(headerOf(calls[1]!.init, "idempotency-key"), "calc-req-1");
+});
+
+test("GET endpoints do not send an Idempotency-Key header", async () => {
+  const { calls, impl } = recorder(() => new Response("{}", { status: 200 }));
+  const client = new ClearCutClient({ baseUrl: "http://x", fetch: impl, apiKey: KEY });
+  await client.health();
+  await client.whoami();
+  assert.equal(headerOf(calls[0]!.init, "idempotency-key"), undefined);
+  assert.equal(headerOf(calls[1]!.init, "idempotency-key"), undefined);
+});
+
+test("an invalid Idempotency-Key is refused before any request", async () => {
+  const { calls, impl } = recorder(() => new Response("{}", { status: 200 }));
+  const client = new ClearCutClient({ baseUrl: "http://x", fetch: impl, apiKey: KEY });
+  for (const bad of ["", "   ", "has space", "line\nbreak", "crlf\r\nX-Evil: 1", "x".repeat(256)]) {
+    await assert.rejects(
+      client.calculate(EMPTY_INVOICE as never, { idempotencyKey: bad }),
+      TypeError,
+      JSON.stringify(bad),
+    );
+  }
+  assert.equal(calls.length, 0);
+});

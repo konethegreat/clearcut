@@ -8,6 +8,7 @@ import type {
   DocumentDetail,
   DocumentEvents,
   DocumentSummary,
+  ExportedDocumentJson,
   ExportedFile,
   ExportFormat,
   Invoice,
@@ -17,6 +18,7 @@ import type {
   ReportMode,
   Scope,
   SearchResults,
+  TextExportFormat,
   UploadedDocument,
   WaitingPage,
   WhoAmI,
@@ -74,8 +76,28 @@ function checkedPage(page: number): number {
   return page;
 }
 
+const IDEMPOTENCY_KEY_MAX_LENGTH = 255;
+
+function checkedIdempotencyKey(key: string | undefined): string {
+  if (key === undefined) {
+    return crypto.randomUUID();
+  }
+  if (typeof key !== "string" || key.length > IDEMPOTENCY_KEY_MAX_LENGTH || !VALID_KEY.test(key)) {
+    throw new TypeError(
+      `idempotencyKey must be 1 to ${IDEMPOTENCY_KEY_MAX_LENGTH} visible ASCII characters with no spaces or line breaks`,
+    );
+  }
+  return key;
+}
+
 const REPORT_MODES: readonly ReportMode[] = ["summary", "timeline", "grouped"];
-const EXPORT_FORMATS: readonly ExportFormat[] = ["json", "csv", "md", "html", "txt", "xlsx", "docx", "pdf"];
+export const TEXT_EXPORT_FORMATS: readonly TextExportFormat[] = ["json", "csv", "md", "html", "txt"];
+export const BINARY_EXPORT_FORMATS = ["xlsx", "docx", "pdf"] as const;
+export const EXPORT_FORMATS: readonly ExportFormat[] = [...TEXT_EXPORT_FORMATS, ...BINARY_EXPORT_FORMATS];
+
+export function isTextExportFormat(format: ExportFormat): format is TextExportFormat {
+  return (TEXT_EXPORT_FORMATS as readonly string[]).includes(format);
+}
 
 /** The server names an export `clearcut-<id>.<ext>`; keep only a plain file name. */
 function filenameFrom(contentDisposition: string | null): string | undefined {
@@ -84,10 +106,18 @@ function filenameFrom(contentDisposition: string | null): string | undefined {
   return name !== undefined && /^[A-Za-z0-9._-]+$/.test(name) ? name : undefined;
 }
 
+export interface IdempotencyOptions {
+  /**
+   * Caller-supplied `Idempotency-Key` header for safely retrying a mutating
+   * request. When omitted, a fresh UUID is generated per call.
+   */
+  idempotencyKey?: string;
+}
+
 /** A whole file held in memory. */
 export type UploadBytes = Blob | ArrayBuffer | Uint8Array;
 
-export interface UploadOptions {
+export interface UploadOptions extends IdempotencyOptions {
   /**
    * What kind of file this is: `application/pdf`,
    * `image/png` or `image/jpeg`. Taken from a Blob's own type if you give
@@ -168,10 +198,11 @@ export class ClearCutClient {
     if (!VALID_CONTENT_TYPE.test(contentType)) {
       throw new TypeError("a content type is needed (for example application/pdf), as printable text with no line breaks");
     }
+    const idempotencyKey = checkedIdempotencyKey(options.idempotencyKey);
     const query = options.filename === undefined ? "" : `?${new URLSearchParams({ filename: options.filename })}`;
     return this.request<UploadedDocument>(`/v1/documents${query}`, {
       method: "POST",
-      headers: { "content-type": contentType },
+      headers: { "content-type": contentType, "Idempotency-Key": idempotencyKey },
       body: file as BodyInit,
     });
   }
@@ -192,9 +223,13 @@ export class ClearCutClient {
    * next heartbeat, so look at the job again later; a finished job is left as
    * it was. An unknown job (or another tenant's) is a 404 `ClearCutError`.
    */
-  async cancelJob(jobId: string): Promise<CancelOutcome> {
+  async cancelJob(jobId: string, options: IdempotencyOptions = {}): Promise<CancelOutcome> {
     const id = checkedId("jobId", jobId);
-    const { status, body } = await this.send<{ job: Job }>(`/v1/jobs/${id}/cancel`, { method: "POST" });
+    const idempotencyKey = checkedIdempotencyKey(options.idempotencyKey);
+    const { status, body } = await this.send<{ job: Job }>(`/v1/jobs/${id}/cancel`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
     return { job: body.job, stopping: status === 202 };
   }
 
@@ -258,6 +293,19 @@ export class ClearCutClient {
   }
 
   /**
+   * Builds the export URL for a document and format (default `json`).
+   * Validates both `documentId` and `format` before returning the URL.
+   */
+  exportDocumentUrl(documentId: string, options: { format?: ExportFormat } = {}): string {
+    const id = checkedId("documentId", documentId);
+    const format = options.format ?? "json";
+    if (!EXPORT_FORMATS.includes(format)) {
+      throw new TypeError("format must be json, csv, md, html, txt, xlsx, docx or pdf");
+    }
+    return new URL(`/v1/documents/${id}/export?${new URLSearchParams({ format })}`, this.#baseUrl).toString();
+  }
+
+  /**
    * Downloads a document in one format (default `json`). Needs
    * `documents:read`. The bytes are returned as they came, with the file name
    * the server chose; write them under that name.
@@ -280,6 +328,31 @@ export class ClearCutClient {
     };
   }
 
+  /**
+   * Downloads a document in a text format (`json`, `csv`, `md`, `html` or `txt`)
+   * and decodes it as UTF-8 text. Default format is `json`.
+   */
+  async exportDocumentText(
+    documentId: string,
+    options: { format?: TextExportFormat } = {},
+  ): Promise<string> {
+    const format = options.format ?? "json";
+    if (!isTextExportFormat(format)) {
+      throw new TypeError("text export format must be json, csv, md, html or txt");
+    }
+    const file = await this.exportDocument(documentId, { format });
+    return new TextDecoder("utf-8").decode(file.bytes);
+  }
+
+  /**
+   * Downloads a document's canonical JSON export and parses it as
+   * [`ExportedDocumentJson`].
+   */
+  async exportDocumentJson(documentId: string): Promise<ExportedDocumentJson> {
+    const text = await this.exportDocumentText(documentId, { format: "json" });
+    return JSON.parse(text) as ExportedDocumentJson;
+  }
+
   /** The pages of a document waiting for a person. Needs `documents:read`. */
   async getReviewQueue(documentId: string): Promise<WaitingPage[]> {
     const id = checkedId("documentId", documentId);
@@ -292,11 +365,18 @@ export class ClearCutClient {
    * returns. Needs `documents:write`. The checks still run: a reading that is
    * not good enough is a 422 `ClearCutError`. Returns the queued finishing job.
    */
-  async confirmPage(documentId: string, page: number, reading: PageReading): Promise<ConfirmedPage> {
+  async confirmPage(
+    documentId: string,
+    page: number,
+    reading: PageReading,
+    options: IdempotencyOptions = {},
+  ): Promise<ConfirmedPage> {
     const id = checkedId("documentId", documentId);
     const number = checkedPage(page);
+    const idempotencyKey = checkedIdempotencyKey(options.idempotencyKey);
     return this.request<ConfirmedPage>(`/v1/documents/${id}/pages/${number}/review`, {
       method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(reading),
     });
   }
@@ -305,9 +385,13 @@ export class ClearCutClient {
    * Erases a document, everything read from it and its file. Needs
    * `documents:write`. A 409 `ClearCutError` while a job is working on it.
    */
-  async deleteDocument(documentId: string): Promise<void> {
+  async deleteDocument(documentId: string, options: IdempotencyOptions = {}): Promise<void> {
     const id = checkedId("documentId", documentId);
-    await this.send<unknown>(`/v1/documents/${id}`, { method: "DELETE" });
+    const idempotencyKey = checkedIdempotencyKey(options.idempotencyKey);
+    await this.send<unknown>(`/v1/documents/${id}`, {
+      method: "DELETE",
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
   }
 
   /** Whether the tenant has its own Anthropic key. Never returns the key. Needs `keys:admin`. */
@@ -319,25 +403,33 @@ export class ClearCutClient {
    * Stores the tenant's own Anthropic key. Needs `keys:admin`. The server checks
    * it with Anthropic for free before storing it; a refused key changes nothing.
    */
-  async setAnthropicKey(key: string): Promise<AnthropicKeySet> {
+  async setAnthropicKey(key: string, options: IdempotencyOptions = {}): Promise<AnthropicKeySet> {
     if (typeof key !== "string" || key.length === 0) {
       throw new TypeError("an Anthropic key is needed");
     }
+    const idempotencyKey = checkedIdempotencyKey(options.idempotencyKey);
     return this.request<AnthropicKeySet>("/v1/anthropic-key", {
       method: "PUT",
+      headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify({ key }),
     });
   }
 
   /** Removes the tenant's Anthropic key. Needs `keys:admin`. */
-  removeAnthropicKey(): Promise<{ removed: boolean }> {
-    return this.request<{ removed: boolean }>("/v1/anthropic-key", { method: "DELETE" });
+  async removeAnthropicKey(options: IdempotencyOptions = {}): Promise<{ removed: boolean }> {
+    const idempotencyKey = checkedIdempotencyKey(options.idempotencyKey);
+    return this.request<{ removed: boolean }>("/v1/anthropic-key", {
+      method: "DELETE",
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
   }
 
   /** Needs a valid API key (no particular scope). */
-  calculate(invoice: Invoice) {
+  async calculate(invoice: Invoice, options: IdempotencyOptions = {}): Promise<Calculation> {
+    const idempotencyKey = checkedIdempotencyKey(options.idempotencyKey);
     return this.request<Calculation>("/v1/invoices/calculate", {
       method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(invoice),
     });
   }
