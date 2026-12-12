@@ -510,7 +510,19 @@
     },
     "/v1/anthropic-key": {
       "delete": {
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Optional key (1-255 printable ASCII characters) so retries replay the stored response; reusing a key with a different request returns 409",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -546,6 +558,16 @@
               }
             },
             "description": "The key lacks the required scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Idempotency-Key was already used with a different request or is still in progress"
           },
           "429": {
             "content": {
@@ -688,7 +710,19 @@
         "x-required-scope": "keys:admin"
       },
       "put": {
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Optional key (1-255 printable ASCII characters) so retries replay the stored response; reusing a key with a different request returns 409",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -762,6 +796,16 @@
               }
             },
             "description": "The key lacks the required scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Idempotency-Key was already used with a different request or is still in progress"
           },
           "422": {
             "content": {
@@ -905,6 +949,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Optional key (1-255 printable ASCII characters) so retries replay the stored response; reusing a key with a different request returns 409",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1023,6 +1078,16 @@
             },
             "description": "The key lacks the required scope"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Idempotency-Key was already used with a different request or is still in progress"
+          },
           "413": {
             "content": {
               "application/json": {
@@ -1095,6 +1160,17 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Optional key (1-255 printable ASCII characters) so retries replay the stored response; reusing a key with a different request returns 409",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1139,7 +1215,7 @@
                 }
               }
             },
-            "description": "A job is running on it; try again when it has finished"
+            "description": "A job is running on it, or Idempotency-Key conflicted"
           },
           "429": {
             "content": {
@@ -1611,6 +1687,17 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "Optional key (1-255 printable ASCII characters) so retries replay the stored response; reusing a key with a different request returns 409",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -2056,6 +2143,17 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Optional key (1-255 printable ASCII characters) so retries replay the stored response; reusing a key with a different request returns 409",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2118,6 +2216,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Idempotency-Key was already used with a different request or is still in progress"
           },
           "429": {
             "content": {

@@ -2,6 +2,11 @@
 
 _Newest first. Append an entry for each working session. Written by Kone Tshivhinda & Claude._
 
+## 2026-12-04: Idempotency-Key support on mutating REST endpoints (P1-05)
+**Done**
+- **Store (`clearcut-store`):** Added migration `0016_idempotency_keys.sql` (`idempotency_keys` table scoped by `(tenant_id, key)` with 24h default TTL and `clearcut_app` row-level security) and `begin_idempotency`, `complete_idempotency`, `abort_idempotency` in `crates/clearcut-store/src/idempotency/mod.rs` with `#[sqlx::test]` replay, conflict, and tenant-isolation tests.
+- **Server & OpenAPI (`clearcut-server`, `contracts/openapi.json`):** Added `IdempotencyStore` trait and `idempotency_middleware` in `crates/clearcut-server/src/idempotency/mod.rs` covering mutating REST endpoints (`POST /v1/documents`, `DELETE /v1/documents/{id}`, `POST /v1/documents/{id}/pages/{page}/review`, `POST /v1/jobs/{id}/cancel`, `PUT /v1/anthropic-key`, `DELETE /v1/anthropic-key`), wired `Store` in `main.rs`, added 7 unit tests in `crates/clearcut-server/src/idempotency/tests.rs`, and updated `openapi.rs` and `contracts/openapi.json`.
+- **Tracking:** Checked off Phase 3 item 2 (`P1-05`) in `docs/agentos/TASKS.md` and appended the verification line to `docs/agentos/REPORT.md`.
 ## 2026-12-04: Golden contracts/examples/ fixtures and OpenAPI contract validation
 **Done**
 - **Golden fixtures (`contracts/examples/`):** Added 23 golden request/response JSON fixtures and `contracts/examples/README.md` covering every operation in `contracts/openapi.json`, including the TimeLex invoice calculation test pair (`invoices.calculate.computed.post.json` and `invoices.calculate.given-line-total.post.json`) and 401/429 error examples.
