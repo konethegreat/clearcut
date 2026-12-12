@@ -1,0 +1,12 @@
+{
+  "description": "Remove the tenant's stored Anthropic key.",
+  "method": "DELETE",
+  "path": "/v1/anthropic-key",
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "removed": true
+    }
+  }
+}

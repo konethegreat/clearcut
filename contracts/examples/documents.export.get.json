@@ -1,0 +1,24 @@
+{
+  "description": "Export a single document in JSON format.",
+  "method": "GET",
+  "path": "/v1/documents/{id}/export",
+  "path_params": {
+    "id": "6f9619ff-8b86-4011-b42d-00c04fc964ff"
+  },
+  "query": {
+    "format": "json"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "document": {
+        "id": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+        "filename": "roastery-inv-001.pdf",
+        "status": "done",
+        "page_count": 2
+      },
+      "events": []
+    }
+  }
+}

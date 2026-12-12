@@ -1,0 +1,31 @@
+{
+  "description": "Fetch a single document's status, page count, event count, and coverage evidence.",
+  "method": "GET",
+  "path": "/v1/documents/{id}",
+  "path_params": {
+    "id": "6f9619ff-8b86-4011-b42d-00c04fc964ff"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "id": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+      "status": "done",
+      "page_count": 2,
+      "original_filename": "roastery-inv-001.pdf",
+      "events": 7,
+      "coverage": {
+        "pages_read": 2,
+        "pages_needs_review": 0,
+        "pages_banded": 0,
+        "parts_planned": 0,
+        "parts_read": 0,
+        "parts_failed": 0,
+        "pages_text_dropped": 0,
+        "pages_seam_uncertain": 0,
+        "repair_rounds": 0,
+        "repair_outcome": null
+      }
+    }
+  }
+}

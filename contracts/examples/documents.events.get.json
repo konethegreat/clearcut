@@ -1,0 +1,57 @@
+{
+  "description": "Retrieve stored events and table rows for a document.",
+  "method": "GET",
+  "path": "/v1/documents/{id}/events",
+  "path_params": {
+    "id": "6f9619ff-8b86-4011-b42d-00c04fc964ff"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "events": [
+        {
+          "id": "evt-001",
+          "date": "2026-10-01",
+          "payload": {
+            "type": "totals_stated",
+            "net": {
+              "minor": 50000,
+              "currency": "ZAR"
+            },
+            "vat": {
+              "minor": 7500,
+              "currency": "ZAR"
+            },
+            "gross": {
+              "minor": 57500,
+              "currency": "ZAR"
+            }
+          },
+          "citation": {
+            "document": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+            "page": 1
+          },
+          "extractor": {
+            "type": "model",
+            "name": "claude-haiku-5.5",
+            "prompt_version": "prompt-v4"
+          },
+          "confidence": 990
+        }
+      ],
+      "table": [
+        {
+          "id": "evt-001",
+          "date": "2026-10-01",
+          "group": "totals",
+          "type": "totals_stated",
+          "severity": "info",
+          "confidence_per_mille": 990,
+          "page": 1,
+          "text": "The document states a total of R575.00."
+        }
+      ]
+    }
+  }
+}

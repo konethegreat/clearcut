@@ -240,7 +240,9 @@ export interface Report {
   sections: ReportSection[];
 }
 
-export type ExportFormat = "json" | "csv" | "md" | "html" | "txt" | "xlsx" | "docx" | "pdf";
+export type TextExportFormat = "json" | "csv" | "md" | "html" | "txt";
+export type BinaryExportFormat = "xlsx" | "docx" | "pdf";
+export type ExportFormat = TextExportFormat | BinaryExportFormat;
 
 /** A downloaded export. Put `bytes` in a file named `filename`. */
 export interface ExportedFile {
@@ -248,6 +250,18 @@ export interface ExportedFile {
   contentType: string;
   filename: string;
   format: ExportFormat;
+}
+
+/** The canonical JSON export returned by GET /v1/documents/{id}/export?format=json. */
+export interface ExportedDocumentJson {
+  document: {
+    id: string;
+    status: DocumentStatus;
+    page_count: number | null;
+    original_filename: string;
+  };
+  events: Event[];
+  report: Report;
 }
 
 /** The tax treatment a page shows for a line. */

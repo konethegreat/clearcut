@@ -1,0 +1,61 @@
+{
+  "description": "Submit a human-confirmed PageReading for a page awaiting review.",
+  "method": "POST",
+  "path": "/v1/documents/{id}/pages/{page}/review",
+  "path_params": {
+    "id": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+    "page": 1
+  },
+  "request": {
+    "content_type": "application/json",
+    "body": {
+      "currency": "ZAR",
+      "amounts_include_vat": "no",
+      "invoice_number": "INV-2026-001",
+      "invoice_date": "2026-10-01",
+      "supplier": {
+        "name": "Roastery Supply Co (Pty) Ltd",
+        "address": "12 Bean Street, Cape Town",
+        "vat_number": "4123456789"
+      },
+      "recipient": {
+        "name": "Cafe ClearCut",
+        "address": "1 Main Road, Johannesburg",
+        "vat_number": ""
+      },
+      "lines": [
+        {
+          "description": "Consulting hours",
+          "quantity": "1.5",
+          "unit_price": "333.33",
+          "line_total": "500.00",
+          "tax": "standard"
+        }
+      ],
+      "totals": {
+        "net": "500.00",
+        "vat": "75.00",
+        "gross": "575.00"
+      },
+      "carried": {
+        "brought_forward": "",
+        "carried_forward": ""
+      },
+      "due": {
+        "date": "2026-10-31",
+        "terms": "30 days"
+      },
+      "credit_note": {
+        "original_invoice_number": "",
+        "amount": ""
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "job_id": "8b123456-8b86-4011-b42d-00c04fc96402"
+    }
+  }
+}
