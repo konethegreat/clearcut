@@ -154,6 +154,8 @@ impl Reviews for Store {
                 confidence: ConfidenceBasis::PersonConfirmed,
                 // Who confirmed it, where a model's name would be (the pipeline reads it back as that).
                 model: by.label.clone(),
+                prompt_version: None,
+                raw_output_ref: None,
                 reading: serde_json::to_value(&reading).map_err(|_| ReviewError::NotWaiting)?,
             };
             self.confirm_page_reading(tenant, document, page, &kept, &json!([]))

@@ -18,6 +18,8 @@ fn kept(rung: u8, attempt: u32, confidence: ConfidenceBasis) -> KeptReading {
         attempt,
         confidence,
         model: "claude-haiku-5-5".to_string(),
+        prompt_version: Some("reading-v3/prompt-v4".to_string()),
+        raw_output_ref: Some("req_1".to_string()),
         reading: json!({ "invoice_number": "INV-1", "lines": [] }),
     }
 }
@@ -1062,4 +1064,144 @@ fn coverage_from_pages_ignores_in_progress_and_clamps_read_to_planned() {
     assert_eq!(cov.parts_planned, 2);
     assert_eq!(cov.parts_read, 2);
     assert_eq!(cov.parts_failed, 0);
+}
+
+#[test]
+fn check_state_validates_prompt_version_and_raw_output_ref() {
+    let valid = PageState::Read(KeptReading {
+        prompt_version: Some("v".repeat(MAX_PROMPT_VERSION_CHARS)),
+        raw_output_ref: Some("r".repeat(MAX_RAW_OUTPUT_REF_CHARS)),
+        ..kept(0, 1, ConfidenceBasis::TextConfirmed)
+    });
+    assert!(check_state(&valid).is_ok());
+
+    let none_fields = PageState::Read(KeptReading {
+        prompt_version: None,
+        raw_output_ref: None,
+        ..kept(0, 1, ConfidenceBasis::PersonConfirmed)
+    });
+    assert!(check_state(&none_fields).is_ok());
+
+    let bad_cases = [
+        PageState::Read(KeptReading {
+            prompt_version: Some(String::new()),
+            ..kept(0, 1, ConfidenceBasis::TextConfirmed)
+        }),
+        PageState::Read(KeptReading {
+            prompt_version: Some("v".repeat(MAX_PROMPT_VERSION_CHARS + 1)),
+            ..kept(0, 1, ConfidenceBasis::TextConfirmed)
+        }),
+        PageState::Read(KeptReading {
+            raw_output_ref: Some(String::new()),
+            ..kept(0, 1, ConfidenceBasis::TextConfirmed)
+        }),
+        PageState::Read(KeptReading {
+            raw_output_ref: Some("r".repeat(MAX_RAW_OUTPUT_REF_CHARS + 1)),
+            ..kept(0, 1, ConfidenceBasis::TextConfirmed)
+        }),
+    ];
+    for state in bad_cases {
+        assert!(matches!(check_state(&state), Err(Error::InvalidPageReading(_))));
+    }
+}
+
+#[sqlx::test]
+async fn prompt_version_and_raw_output_ref_round_trip_and_replace(pool: PgPool) {
+    let (store, tenant, doc) = setup(&pool).await;
+    let first = PageState::Read(KeptReading {
+        prompt_version: Some("reading-v3/prompt-v3".to_string()),
+        raw_output_ref: Some("req_initial".to_string()),
+        ..kept(0, 1, ConfidenceBasis::TextConfirmed)
+    });
+    store
+        .save_page_reading(tenant, doc, 1, &first, &PageDetails::default())
+        .await
+        .unwrap();
+    let loaded = store.load_page_readings(tenant, doc).await.unwrap();
+    assert_eq!(loaded[0].state, first);
+
+    let repaired = PageState::Read(KeptReading {
+        prompt_version: Some("reading-v3/prompt-v4".to_string()),
+        raw_output_ref: Some("req_repaired".to_string()),
+        ..kept(1, 2, ConfidenceBasis::ArithmeticOnly)
+    });
+    store
+        .replace_page_reading(tenant, doc, 1, &repaired, &PageDetails::default())
+        .await
+        .unwrap();
+    let loaded = store.load_page_readings(tenant, doc).await.unwrap();
+    assert_eq!(loaded[0].state, repaired);
+}
+
+#[sqlx::test]
+async fn pre_0017_rows_without_prompt_version_or_raw_output_ref_load_as_none(pool: PgPool) {
+    let (store, tenant, doc) = setup(&pool).await;
+    let msg = insert_raw(
+        &pool,
+        doc,
+        tenant,
+        1,
+        "state, reading, rung, attempt, model, confidence_basis",
+        "'read', '{}', 0, 1, 'claude-haiku-5-5', 'text_confirmed'",
+    )
+    .await;
+    assert_eq!(msg, "");
+
+    let loaded = store.load_page_readings(tenant, doc).await.unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(
+        loaded[0].state,
+        PageState::Read(KeptReading {
+            rung: 0,
+            attempt: 1,
+            confidence: ConfidenceBasis::TextConfirmed,
+            model: "claude-haiku-5-5".to_string(),
+            prompt_version: None,
+            raw_output_ref: None,
+            reading: json!({}),
+        })
+    );
+}
+
+#[sqlx::test]
+async fn database_checks_enforce_prompt_version_and_raw_output_ref_bounds(pool: PgPool) {
+    let (_, tenant, doc) = setup(&pool).await;
+    let long_prompt = format!("'{}'", "p".repeat(65));
+    let long_ref = format!("'{}'", "r".repeat(256));
+    let cases = [
+        (
+            "state, carry, prompt_version",
+            "'in_progress', '{}', 'reading-v3/prompt-v4'",
+        ),
+        ("state, carry, raw_output_ref", "'in_progress', '{}', 'req_1'"),
+        (
+            "state, review_reason, prompt_version",
+            "'needs_review', 'budget', 'reading-v3/prompt-v4'",
+        ),
+        (
+            "state, review_reason, raw_output_ref",
+            "'needs_review', 'budget', 'req_1'",
+        ),
+        (
+            "state, reading, rung, attempt, model, confidence_basis, prompt_version",
+            "'read', '{}', 0, 1, 'm', 'text_confirmed', ''",
+        ),
+        (
+            "state, reading, rung, attempt, model, confidence_basis, prompt_version",
+            &format!("'read', '{{}}', 0, 1, 'm', 'text_confirmed', {long_prompt}"),
+        ),
+        (
+            "state, reading, rung, attempt, model, confidence_basis, raw_output_ref",
+            "'read', '{}', 0, 1, 'm', 'text_confirmed', ''",
+        ),
+        (
+            "state, reading, rung, attempt, model, confidence_basis, raw_output_ref",
+            &format!("'read', '{{}}', 0, 1, 'm', 'text_confirmed', {long_ref}"),
+        ),
+    ];
+    for (i, (columns, values)) in cases.into_iter().enumerate() {
+        let message = insert_raw(&pool, doc, tenant, 1, columns, values).await;
+        assert!(message.contains("check"), "case {i}: {message}");
+    }
+    assert_eq!(stored_count(&pool, doc).await, 0);
 }

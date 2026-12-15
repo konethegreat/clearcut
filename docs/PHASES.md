@@ -64,7 +64,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ not started. Estimates are rough, fo
 - ✅ P3-06 **Number guard:** every numeral/date in narration must exist in cited events; fallback to template text (`narration::guard`: `check` / `guard`, strict scanner for figures, signs and whole dates, citation checks; 36 tests, mutation-checked)
 - ✅ P3-07 Narration modes: summary, chronological timeline, grouped report (`narration::report`: `narrate(events, mode)` returns a `Report` of titled sections; every mode passes the number guard; 16 tests)
 - ⬜ P3-08 Citation UI contract: event → page span / bounding box
-- ⬜ P3-09 Store model/prompt versions and raw output for audit reproducibility
+- ✅ P3-09 Store model/prompt versions and raw output for audit reproducibility - done: `page_readings` migration `0017_page_readings_reproducibility.sql` (`prompt_version`, `raw_output_ref`), `KeptReading` in `clearcut-store`, `ReadingOrigin`/`Kept` in `clearcut-router`, `convert_stored` in `clearcut-pipeline`, and `confirm` in `clearcut-server`
 - ✅ P3-10 MCP tools: `get_events`, `narrate_document` (grouping is the `grouped` narration mode) — **built**
 
 ## Phase 4 — Export (≈2–3 weeks) ⭐ core

@@ -1026,6 +1026,8 @@ async fn pages_that_ended_before_a_crash_are_not_read_again(pool: PgPool) {
             attempt: 1,
             confidence: ConfidenceBasis::TextConfirmed,
             model: HAIKU.to_string(),
+            prompt_version: Some(clearcut_pack::prompt_version()),
+            raw_output_ref: None,
             reading: serde_json::to_value(reading).unwrap(),
         };
         w.store
@@ -1068,6 +1070,8 @@ async fn a_page_read_before_the_carried_figures_existed_is_still_converted(pool:
         attempt: 1,
         confidence: ConfidenceBasis::TextConfirmed,
         model: HAIKU.to_string(),
+        prompt_version: None,
+        raw_output_ref: None,
         reading: old,
     };
     w.store
@@ -1289,6 +1293,8 @@ async fn a_split_page_read_before_a_restart_widens_the_page_that_follows_it(pool
         attempt: 1,
         confidence: ConfidenceBasis::TextConfirmed,
         model: HAIKU.to_string(),
+        prompt_version: Some(clearcut_pack::prompt_version()),
+        raw_output_ref: None,
         reading: serde_json::to_value(first_of_three()).unwrap(),
     };
     let notes = serde_json::json!([
@@ -1608,6 +1614,8 @@ async fn a_page_read_in_an_earlier_run_with_no_currency_of_its_own_still_counts_
             attempt: 1,
             confidence: ConfidenceBasis::TextConfirmed,
             model: HAIKU.to_string(),
+            prompt_version: Some(clearcut_pack::prompt_version()),
+            raw_output_ref: None,
             reading: serde_json::to_value(reading).unwrap(),
         };
         w.store
@@ -1912,6 +1920,8 @@ async fn a_page_a_person_confirmed_finishes_the_document_without_asking_a_model(
         attempt: 1,
         confidence: ConfidenceBasis::PersonConfirmed,
         model: "api_key:test".to_string(),
+        prompt_version: None,
+        raw_output_ref: None,
         reading: serde_json::to_value(whole_invoice()).unwrap(),
     };
     w.store

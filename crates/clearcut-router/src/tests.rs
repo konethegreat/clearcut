@@ -856,6 +856,8 @@ async fn a_carry_between_two_parts_fetches_its_page_and_reads_on() {
             rung: 0,
             attempt: 1,
             model: HAIKU.to_string(),
+            prompt_version: Some(clearcut_pack::prompt_version()),
+            raw_output_ref: Some("req_1".to_string()),
         }),
         issued: 1,
     };
@@ -1036,7 +1038,9 @@ async fn a_clean_page_is_accepted_at_the_first_rung() {
         Some(ReadingOrigin {
             rung: 0,
             attempt: 1,
-            model: HAIKU.to_string()
+            model: HAIKU.to_string(),
+            prompt_version: Some(clearcut_pack::prompt_version()),
+            raw_output_ref: Some("req_1".to_string()),
         })
     );
     // (The invented page has no recipient, so it has tax-invoice findings; none about the sums.)
@@ -1304,7 +1308,9 @@ async fn failing_every_rung_sends_the_page_to_a_person_with_the_best_draft() {
         Some(ReadingOrigin {
             rung: 1,
             attempt: 2,
-            model: SONNET.to_string()
+            model: SONNET.to_string(),
+            prompt_version: Some(clearcut_pack::prompt_version()),
+            raw_output_ref: Some("req_1".to_string()),
         })
     );
     let draft = result.extraction.expect("a draft to start a reviewer from");
@@ -2304,6 +2310,8 @@ fn a_reading_origin_survives_being_stored() {
         rung: 1,
         attempt: 2,
         model: HAIKU.to_string(),
+        prompt_version: Some("reading-v3/prompt-v4".to_string()),
+        raw_output_ref: Some("req_1".to_string()),
     };
     let stored = serde_json::to_string(&origin).unwrap();
     assert_eq!(serde_json::from_str::<ReadingOrigin>(&stored).unwrap(), origin);
@@ -2550,7 +2558,9 @@ async fn the_origin_of_a_draft_survives_an_interruption() {
         Some(ReadingOrigin {
             rung: 0,
             attempt: 1,
-            model: HAIKU.to_string()
+            model: HAIKU.to_string(),
+            prompt_version: Some(clearcut_pack::prompt_version()),
+            raw_output_ref: Some("req_1".to_string()),
         })
     );
 }
@@ -2857,4 +2867,26 @@ async fn repair_page_starts_at_requested_rung_with_failure_report_and_repair_kin
     assert_eq!(result.calls[0].kind, CallKind::Repair);
     assert_eq!(result.calls[0].rung, 1);
     assert_eq!(result.calls[0].attempt, 2);
+}
+
+#[test]
+fn kept_and_reading_origin_deserialize_without_prompt_version_or_raw_output_ref() {
+    let legacy_kept: Kept = serde_json::from_value(serde_json::json!({
+        "attempt": 1,
+        "rung": 0,
+        "model": HAIKU,
+        "reading": {}
+    }))
+    .unwrap();
+    assert_eq!(legacy_kept.prompt_version, None);
+    assert_eq!(legacy_kept.raw_output_ref, None);
+
+    let legacy_origin: ReadingOrigin = serde_json::from_value(serde_json::json!({
+        "rung": 0,
+        "attempt": 1,
+        "model": HAIKU
+    }))
+    .unwrap();
+    assert_eq!(legacy_origin.prompt_version, None);
+    assert_eq!(legacy_origin.raw_output_ref, None);
 }

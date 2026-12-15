@@ -325,6 +325,8 @@ mod tests {
             attempt,
             confidence: ConfidenceBasis::TextConfirmed,
             model: model.to_string(),
+            prompt_version: Some("reading-v3/prompt-v4".to_string()),
+            raw_output_ref: Some("req_1".to_string()),
             reading: json!({}),
         }
     }
@@ -494,6 +496,8 @@ mod tests {
                 attempt: 2,
                 confidence: ConfidenceBasis::Unresolved,
                 model: "claude-sonnet-5-5".to_string(),
+                prompt_version: Some("reading-v3/prompt-v4".to_string()),
+                raw_output_ref: Some("req_2".to_string()),
                 reading: json!({}),
             }),
         );

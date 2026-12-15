@@ -224,12 +224,17 @@ pub enum BudgetStop {
     NoPrice,
 }
 
-/// Where a reading came from: the rung and attempt that made it, and the model that answered.
+/// Where a reading came from: the rung and attempt that made it, the model that answered,
+/// the prompt version, and the provider raw output reference.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadingOrigin {
     pub rung: usize,
     pub attempt: u32,
     pub model: String,
+    #[serde(default)]
+    pub prompt_version: Option<String>,
+    #[serde(default)]
+    pub raw_output_ref: Option<String>,
 }
 
 /// How a page that was read in parts was planned and how far it got.
@@ -305,6 +310,10 @@ pub struct Kept {
     pub rung: usize,
     /// The model that gave it, as the provider named it.
     pub model: String,
+    #[serde(default)]
+    pub prompt_version: Option<String>,
+    #[serde(default)]
+    pub raw_output_ref: Option<String>,
     pub reading: Value,
 }
 
@@ -1145,6 +1154,8 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
                             rung: kept.rung,
                             attempt: kept.attempt,
                             model: kept.model.clone(),
+                            prompt_version: kept.prompt_version.clone(),
+                            raw_output_ref: kept.raw_output_ref.clone(),
                         }),
                         issued,
                     });
@@ -1576,6 +1587,8 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
                 attempt: plan.attempt,
                 rung: plan.rung,
                 model,
+                prompt_version: Some(prompt_version()),
+                raw_output_ref: response.request_id,
                 reading: serde_json::to_value(&reading).unwrap_or(Value::Null),
             }),
         })
@@ -1860,6 +1873,8 @@ impl<P: ModelProvider, W: DocumentProcessor> Router<P, W> {
                     rung: kept.rung,
                     attempt: kept.attempt,
                     model: kept.model,
+                    prompt_version: kept.prompt_version,
+                    raw_output_ref: kept.raw_output_ref,
                 }),
             ),
             _ => (None, None),
@@ -1961,6 +1976,8 @@ fn keep_merged_draft(run: &mut Run) -> Result<MergedDraft, DraftStop> {
         attempt: origin.attempt,
         rung: origin.rung,
         model: origin.model.clone(),
+        prompt_version: origin.prompt_version.clone(),
+        raw_output_ref: origin.raw_output_ref.clone(),
         reading,
     };
     run.best = Some(kept.clone());
