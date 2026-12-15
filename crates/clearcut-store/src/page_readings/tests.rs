@@ -1136,16 +1136,16 @@ async fn prompt_version_and_raw_output_ref_round_trip_and_replace(pool: PgPool) 
 #[sqlx::test]
 async fn pre_0017_rows_without_prompt_version_or_raw_output_ref_load_as_none(pool: PgPool) {
     let (store, tenant, doc) = setup(&pool).await;
-    let msg = insert_raw(
+    raw(
         &pool,
-        doc,
-        tenant,
-        1,
-        "state, reading, rung, attempt, model, confidence_basis",
-        "'read', '{}', 0, 1, 'claude-haiku-5-5', 'text_confirmed'",
+        format!(
+            "insert into page_readings (tenant_id, document_id, page, state, reading, rung, attempt, model, confidence_basis) \
+             values ('{}', '{}', 1, 'read', '{{}}', 0, 1, 'claude-haiku-5-5', 'text_confirmed')",
+            tenant.0, doc.0
+        ),
     )
-    .await;
-    assert_eq!(msg, "");
+    .await
+    .unwrap();
 
     let loaded = store.load_page_readings(tenant, doc).await.unwrap();
     assert_eq!(loaded.len(), 1);
