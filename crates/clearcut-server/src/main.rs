@@ -8,7 +8,7 @@ use clearcut_anthropic::{load_from, AnthropicConfig, LoadError, MasterKey};
 use clearcut_intake::Intake;
 use clearcut_keys::{AnthropicChecker, KeyMode, TenantKeys};
 use clearcut_objects::LocalDisk;
-use clearcut_server::{app, AppState, GuardConfig};
+use clearcut_server::{app, AppState, GuardConfig, StorePageImages};
 use clearcut_store::Store;
 use local_env::LocalEnv;
 use std::net::SocketAddr;
@@ -172,9 +172,24 @@ async fn main() -> ExitCode {
         let _ = stop.send(true);
     });
 
+    let worker = match runner::configured_worker(&env) {
+        Ok(worker) => worker,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return ExitCode::from(2);
+        }
+    };
+
     // The job runner reads documents in the background (the document worker, and a model if a
     // key is set). Without a worker URL documents are stored but not read.
-    let runner = match runner::start(&env, &store, objects, tenant_keys.clone(), stopped.clone()) {
+    let runner = match runner::start(
+        &env,
+        &store,
+        objects.clone(),
+        tenant_keys.clone(),
+        worker.clone(),
+        stopped.clone(),
+    ) {
         Ok(handle) => handle,
         Err(message) => {
             eprintln!("error: {message}");
@@ -217,6 +232,7 @@ async fn main() -> ExitCode {
             .with_ingest(intake)
             .with_jobs(store.clone())
             .with_reviews(store.clone())
+            .with_page_images(StorePageImages::new(store.clone(), objects, worker))
             .with_keys(tenant_keys)
             .with_idempotency(store.clone())
             .with_results(store)

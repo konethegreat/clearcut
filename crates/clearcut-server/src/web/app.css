@@ -360,6 +360,54 @@ tr.error td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
 .states { padding: 32px 16px; text-align: center; color: var(--muted); }
 .review { margin: 16px 0; }
 .review h3:first-child { margin-top: 0; }
+.review-split {
+  display: grid; grid-template-columns: minmax(280px, 0.95fr) minmax(320px, 1.15fr);
+  gap: 24px; align-items: start; margin: 18px 0;
+}
+.page-viewer {
+  position: sticky; top: 20px; background: var(--surface);
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  padding: 14px; box-shadow: var(--shadow);
+}
+.page-viewer-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 10px; flex-wrap: wrap;
+}
+.page-viewer-nav { display: flex; align-items: center; gap: 6px; }
+.page-stage {
+  position: relative; width: 100%; background: var(--paper-deep);
+  border: 1px solid var(--rule); border-radius: 8px; overflow: hidden;
+  min-height: 180px;
+}
+.page-stage img { display: block; width: 100%; height: auto; }
+.bbox-layer { position: absolute; inset: 0; pointer-events: none; }
+.bbox-box {
+  position: absolute; pointer-events: auto; padding: 0;
+  border: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 3px; cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+.bbox-box:hover, .bbox-box:focus-visible {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  outline: none;
+}
+.bbox-box.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  z-index: 2;
+}
+.review-main { min-width: 0; }
+.cite-sentence {
+  cursor: pointer; border-radius: 6px; padding: 4px 6px;
+  transition: background 120ms ease;
+}
+.cite-sentence:hover, .cite-sentence:focus-visible, .cite-sentence.active {
+  background: var(--accent-soft); outline: none;
+}
+tbody tr.active { background: var(--accent-soft); }
 .field { margin-bottom: 4px; }
 .field label { margin-bottom: 4px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; margin: 12px 0; }

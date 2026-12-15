@@ -306,6 +306,8 @@ async fn the_events_come_with_a_table_of_one_line_each() {
     assert_eq!(row["id"], "doc_1:r1:supplier");
     assert_eq!(row["group"], "parties");
     assert_eq!(row["page"], 1);
+    assert_eq!(row["citation"]["document"], "doc_1");
+    assert_eq!(row["citation"]["page"], 1);
     assert_eq!(row["confidence_per_mille"], 950);
     assert!(row["text"].as_str().unwrap().contains("Acme (Pty) Ltd"));
 }

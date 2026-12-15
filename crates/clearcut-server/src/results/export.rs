@@ -27,8 +27,8 @@ fn name_of<T: serde::Serialize>(value: &T) -> String {
         .unwrap_or_default()
 }
 
-/// One line per event, for a table: what it is, when, where it was read and how sure, and the
-/// sentence that tells it.
+/// One line per event, for a table: what it is, when, where it was read and how sure, the
+/// citation (with optional locator), and the sentence that tells it.
 pub(crate) fn rows(events: &[Event]) -> Vec<Value> {
     events
         .iter()
@@ -41,6 +41,7 @@ pub(crate) fn rows(events: &[Event]) -> Vec<Value> {
                 "severity": name_of(&event.severity()),
                 "confidence_per_mille": event.confidence().get(),
                 "page": event.citation().page.get(),
+                "citation": event.citation(),
                 "text": narrate_event(event).text(),
             })
         })

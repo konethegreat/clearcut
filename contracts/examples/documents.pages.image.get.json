@@ -1,0 +1,13 @@
+{
+  "description": "Fetch the rendered PNG or JPEG image for a 1-based page number.",
+  "method": "GET",
+  "path": "/v1/documents/{id}/pages/{page}/image",
+  "path_params": {
+    "id": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+    "page": 1
+  },
+  "response": {
+    "status": 200,
+    "content_type": "image/png"
+  }
+}

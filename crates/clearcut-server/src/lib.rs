@@ -11,6 +11,7 @@ mod guard;
 mod idempotency;
 mod jobs;
 pub mod openapi;
+mod pages;
 mod rate_limit;
 mod register;
 mod results;
@@ -23,6 +24,7 @@ pub use documents::{EraseFuture, Ingest, IngestFuture, UploadBody};
 pub use guard::{ClientAddr, Guard, GuardConfig};
 pub use idempotency::{IdempotencyFuture, IdempotencyStore};
 pub use jobs::{JobQueue, QueueFuture};
+pub use pages::{PageImage, PageImageError, PageImageFuture, PageImages, StorePageImages};
 pub use results::{Results, ResultsFuture};
 pub use review::{ReviewError, ReviewFuture, Reviewer, Reviews, WaitingPage};
 
@@ -64,6 +66,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/documents/{id}/jobs", get(jobs::list_for_document))
         .route("/v1/documents/{id}/review", get(review::waiting))
         .route("/v1/documents/{id}/pages/{page}/review", post(review::confirm))
+        .route("/v1/documents/{id}/pages/{page}/image", get(pages::page_image))
         .route("/v1/jobs/{id}/cancel", post(jobs::cancel))
         .route(
             "/v1/anthropic-key",
