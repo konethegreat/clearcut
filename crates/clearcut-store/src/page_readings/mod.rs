@@ -37,6 +37,10 @@ pub const MAX_RUNG: u8 = 7;
 pub const MAX_ATTEMPT: u32 = 50;
 /// The longest a model name may be.
 pub const MAX_MODEL_CHARS: usize = 100;
+/// The longest a prompt version label may be (matches `model_calls.prompt_version`).
+pub const MAX_PROMPT_VERSION_CHARS: usize = 64;
+/// The longest a raw output reference may be.
+pub const MAX_RAW_OUTPUT_REF_CHARS: usize = 255;
 
 /// The reading that counts for a page, or its best draft, with where it came from.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +52,11 @@ pub struct KeptReading {
     pub confidence: ConfidenceBasis,
     /// The model, as the provider named it.
     pub model: String,
+    /// The prompt version that produced this reading (e.g. `reading-v3/prompt-v4`),
+    /// if recorded. Absent on pre-0017 rows and human confirmations.
+    pub prompt_version: Option<String>,
+    /// Reference to the provider's raw output (e.g. Anthropic `request_id`), if recorded.
+    pub raw_output_ref: Option<String>,
     /// The reading as the model gave it (`PageReading` as JSON). **Invoice content.**
     pub reading: Value,
 }
@@ -201,6 +210,24 @@ fn check_kept(
     if kept.model.is_empty() || kept.model.chars().count() > MAX_MODEL_CHARS {
         return Err(Error::InvalidPageReading("the model name is empty or too long"));
     }
+    if kept
+        .prompt_version
+        .as_ref()
+        .is_some_and(|pv| pv.is_empty() || pv.chars().count() > MAX_PROMPT_VERSION_CHARS)
+    {
+        return Err(Error::InvalidPageReading(
+            "the prompt version is empty or too long",
+        ));
+    }
+    if kept
+        .raw_output_ref
+        .as_ref()
+        .is_some_and(|r| r.is_empty() || r.chars().count() > MAX_RAW_OUTPUT_REF_CHARS)
+    {
+        return Err(Error::InvalidPageReading(
+            "the raw output reference is empty or too long",
+        ));
+    }
     if !confidence_ok(kept.confidence) {
         return Err(Error::InvalidPageReading(confidence_why));
     }
@@ -305,6 +332,8 @@ type Row = (
     Option<i32>,
     Option<String>,
     Option<String>,
+    Option<String>,
+    Option<String>,
     Option<Value>,
     Value,
     Value,
@@ -324,6 +353,8 @@ fn from_row(row: Row) -> Result<PageReading> {
         attempt,
         basis,
         model,
+        prompt_version,
+        raw_output_ref,
         reading,
         problems,
         findings,
@@ -332,13 +363,31 @@ fn from_row(row: Row) -> Result<PageReading> {
         injection,
     ) = row;
     let page = u32::try_from(page).map_err(|_| invalid("a negative page number"))?;
-    let kept = match (rung, attempt, basis, model, reading) {
-        (None, None, None, None, None) => None,
-        (Some(rung), Some(attempt), Some(basis), Some(model), Some(reading)) => Some(KeptReading {
+    let kept = match (
+        rung,
+        attempt,
+        basis,
+        model,
+        reading,
+        prompt_version,
+        raw_output_ref,
+    ) {
+        (None, None, None, None, None, None, None) => None,
+        (
+            Some(rung),
+            Some(attempt),
+            Some(basis),
+            Some(model),
+            Some(reading),
+            prompt_version,
+            raw_output_ref,
+        ) => Some(KeptReading {
             rung: u8::try_from(rung).map_err(|_| invalid("a rung outside the ladder"))?,
             attempt: u32::try_from(attempt).map_err(|_| invalid("a negative attempt"))?,
             confidence: ConfidenceBasis::parse(&basis).ok_or_else(|| invalid("an unknown evidence name"))?,
             model,
+            prompt_version,
+            raw_output_ref,
             reading,
         }),
         _ => return Err(invalid("a reading with some of its columns missing")),
@@ -418,24 +467,28 @@ impl Store {
         let sql = if allow_overwrite_finished {
             "insert into page_readings \
              (tenant_id, document_id, page, state, carry, review_reason, rung, attempt, confidence_basis, \
-              model, reading, problems, findings, notes, unconfirmed, injection_suspected) \
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) \
+              model, prompt_version, raw_output_ref, reading, problems, findings, notes, unconfirmed, \
+              injection_suspected) \
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) \
              on conflict (document_id, page) do update set \
                state = excluded.state, carry = excluded.carry, review_reason = excluded.review_reason, \
                rung = excluded.rung, attempt = excluded.attempt, \
                confidence_basis = excluded.confidence_basis, model = excluded.model, \
+               prompt_version = excluded.prompt_version, raw_output_ref = excluded.raw_output_ref, \
                reading = excluded.reading, problems = excluded.problems, findings = excluded.findings, \
                notes = excluded.notes, unconfirmed = excluded.unconfirmed, \
                injection_suspected = excluded.injection_suspected, updated_at = now()"
         } else {
             "insert into page_readings \
              (tenant_id, document_id, page, state, carry, review_reason, rung, attempt, confidence_basis, \
-              model, reading, problems, findings, notes, unconfirmed, injection_suspected) \
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) \
+              model, prompt_version, raw_output_ref, reading, problems, findings, notes, unconfirmed, \
+              injection_suspected) \
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) \
              on conflict (document_id, page) do update set \
                state = excluded.state, carry = excluded.carry, review_reason = excluded.review_reason, \
                rung = excluded.rung, attempt = excluded.attempt, \
                confidence_basis = excluded.confidence_basis, model = excluded.model, \
+               prompt_version = excluded.prompt_version, raw_output_ref = excluded.raw_output_ref, \
                reading = excluded.reading, problems = excluded.problems, findings = excluded.findings, \
                notes = excluded.notes, unconfirmed = excluded.unconfirmed, \
                injection_suspected = excluded.injection_suspected, updated_at = now() \
@@ -453,6 +506,8 @@ impl Store {
             .bind(columns.kept.map(|kept| kept.attempt.cast_signed()))
             .bind(columns.kept.map(|kept| kept.confidence.as_str()))
             .bind(columns.kept.map(|kept| kept.model.as_str()))
+            .bind(columns.kept.and_then(|kept| kept.prompt_version.as_deref()))
+            .bind(columns.kept.and_then(|kept| kept.raw_output_ref.as_deref()))
             .bind(columns.kept.map(|kept| &kept.reading))
             .bind(&details.problems)
             .bind(&details.findings)
@@ -509,8 +564,9 @@ impl Store {
         require_document(&mut *tx, tenant, document).await?;
         let updated = sqlx::query(
             "update page_readings set state = 'read', carry = null, review_reason = null, \
-               rung = $4, attempt = $5, confidence_basis = $6, model = $7, reading = $8, \
-               problems = '[]', findings = '[]', notes = $9, unconfirmed = '{}', \
+               rung = $4, attempt = $5, confidence_basis = $6, model = $7, \
+               prompt_version = $8, raw_output_ref = $9, reading = $10, \
+               problems = '[]', findings = '[]', notes = $11, unconfirmed = '{}', \
                injection_suspected = '{}', updated_at = now() \
              where tenant_id = $1 and document_id = $2 and page = $3 and state = 'needs_review'",
         )
@@ -521,6 +577,8 @@ impl Store {
         .bind(kept.attempt.cast_signed())
         .bind(kept.confidence.as_str())
         .bind(&kept.model)
+        .bind(kept.prompt_version.as_deref())
+        .bind(kept.raw_output_ref.as_deref())
         .bind(&kept.reading)
         .bind(notes)
         .execute(&mut *tx)
@@ -538,8 +596,9 @@ impl Store {
         let mut tx = self.begin(tenant).await?;
         require_document(&mut *tx, tenant, document).await?;
         let rows: Vec<Row> = sqlx::query_as(
-            "select page, state, carry, review_reason, rung, attempt, confidence_basis, model, reading, \
-             problems, findings, notes, unconfirmed, injection_suspected \
+            "select page, state, carry, review_reason, rung, attempt, confidence_basis, model, \
+             prompt_version, raw_output_ref, reading, problems, findings, notes, unconfirmed, \
+             injection_suspected \
              from page_readings where tenant_id = $1 and document_id = $2 order by page",
         )
         .bind(tenant.0)

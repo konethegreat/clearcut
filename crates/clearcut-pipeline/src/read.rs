@@ -151,6 +151,8 @@ fn page_state_from_result(result: &PageResult) -> Step<PageState> {
             attempt: origin.attempt,
             confidence: basis,
             model: origin.model,
+            prompt_version: origin.prompt_version,
+            raw_output_ref: origin.raw_output_ref,
             reading,
         })
     };
@@ -1129,11 +1131,13 @@ fn convert_stored(
         } else {
             clearcut_core::event::Extractor::Model {
                 name: kept.model.clone(),
-                prompt_version: if legacy {
-                    clearcut_core::reading::LEGACY_PROMPT_VERSION.to_string()
-                } else {
-                    clearcut_pack::prompt_version()
-                },
+                prompt_version: kept.prompt_version.clone().unwrap_or_else(|| {
+                    if legacy {
+                        clearcut_core::reading::LEGACY_PROMPT_VERSION.to_string()
+                    } else {
+                        clearcut_pack::prompt_version()
+                    }
+                }),
             }
         },
         confidence: Confidence::new(kept.confidence.per_mille()).ok()?,
