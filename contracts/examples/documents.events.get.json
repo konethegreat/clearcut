@@ -30,7 +30,14 @@
           },
           "citation": {
             "document": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
-            "page": 1
+            "page": 1,
+            "locator": {
+              "type": "bounding_box",
+              "x": 620,
+              "y": 780,
+              "width": 260,
+              "height": 42
+            }
           },
           "extractor": {
             "type": "model",
@@ -49,6 +56,17 @@
           "severity": "info",
           "confidence_per_mille": 990,
           "page": 1,
+          "citation": {
+            "document": "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+            "page": 1,
+            "locator": {
+              "type": "bounding_box",
+              "x": 620,
+              "y": 780,
+              "width": 260,
+              "height": 42
+            }
+          },
           "text": "The document states a total of R575.00."
         }
       ]

@@ -27,6 +27,7 @@ use crate::documents::Ingest;
 use crate::guard::{ClientAddr, Guard, GuardConfig};
 use crate::idempotency::IdempotencyStore;
 use crate::jobs::JobQueue;
+use crate::pages::PageImages;
 use crate::rate_limit::RateLimiter;
 use crate::results::Results;
 use crate::review::Reviews;
@@ -86,6 +87,7 @@ pub struct AppState {
     jobs: Option<Arc<dyn JobQueue>>,
     results: Option<Arc<dyn Results>>,
     reviews: Option<Arc<dyn Reviews>>,
+    page_images: Option<Arc<dyn PageImages>>,
     keys: Option<Arc<dyn KeyAdmin>>,
     idempotency: Option<Arc<dyn IdempotencyStore>>,
     rate_limit: Option<Arc<RateLimiter>>,
@@ -100,6 +102,7 @@ impl AppState {
             jobs: None,
             results: None,
             reviews: None,
+            page_images: None,
             keys: None,
             idempotency: None,
             rate_limit: None,
@@ -114,6 +117,7 @@ impl AppState {
             jobs: None,
             results: None,
             reviews: None,
+            page_images: None,
             keys: None,
             idempotency: None,
             rate_limit: None,
@@ -142,6 +146,12 @@ impl AppState {
     /// Turns on review (the pages that wait for a person, and confirming them). Without it they answer 503.
     pub fn with_reviews(mut self, reviews: impl Reviews) -> Self {
         self.reviews = Some(Arc::new(reviews));
+        self
+    }
+
+    /// Turns on page image rendering (`GET /v1/documents/{id}/pages/{page}/image`).
+    pub fn with_page_images(mut self, page_images: impl PageImages) -> Self {
+        self.page_images = Some(Arc::new(page_images));
         self
     }
 
@@ -195,6 +205,10 @@ impl AppState {
 
     pub(crate) fn reviews(&self) -> Option<&dyn Reviews> {
         self.reviews.as_deref()
+    }
+
+    pub(crate) fn page_images(&self) -> Option<&dyn PageImages> {
+        self.page_images.as_deref()
     }
 
     pub(crate) fn results(&self) -> Option<&dyn Results> {

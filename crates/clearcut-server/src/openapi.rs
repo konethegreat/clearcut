@@ -240,6 +240,10 @@ pub fn document() -> Value {
             Some(json!({ "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PageReading" } } } })),
             responses(ok_json("200", "Confirmed; the document is queued to be finished", json!({ "type": "object", "properties": { "job_id": { "type": "string" } } })),
                 &with_auth(&[("400", "Not a complete reading"), ("404", "Not found"), ("409", "The page is not waiting for review, or the document is being worked on"), ("422", "Not good enough yet: see `refusal`")]))) },
+        "/v1/documents/{id}/pages/{page}/image": { "get": op("The rendered PNG or JPEG image for a 1-based page number, for side-by-side citation review", Some("documents:read"),
+            vec![id_param(), json!({ "name": "page", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } })], None,
+            responses(json!({ "200": { "description": "The rendered page image", "content": { "image/png": {}, "image/jpeg": {} } } }),
+                &with_auth(&[("400", "Invalid document id or page"), ("404", "Document or page not found"), ("422", "The page is too large to render"), ("503", "Page image rendering is not available")]))) },
         "/v1/jobs/{id}/cancel": { "post": op("Cancel a job (a running one is asked to stop)", Some("documents:write"), vec![id_param(), idempotency_key_param()], None,
             responses(json!({
                 "200": { "description": "Cancelled, or already finished", "content": { "application/json": { "schema": { "type": "object", "properties": { "job": { "type": "object" } } } } } },

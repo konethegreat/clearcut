@@ -2272,12 +2272,170 @@ async function documents() {
 
 // ---------------------------------------------------------------- 3. one document ----
 
+function citationBboxPercent(citation) {
+  if (!citation || !citation.locator || citation.locator.type !== "bounding_box") return null;
+  const { x, y, width, height } = citation.locator;
+  if (
+    !Number.isInteger(x) || !Number.isInteger(y) ||
+    !Number.isInteger(width) || !Number.isInteger(height) ||
+    x < 0 || y < 0 || width < 1 || height < 1 ||
+    x + width > 1000 || y + height > 1000
+  ) {
+    return null;
+  }
+  return {
+    left: x / 10,
+    top: y / 10,
+    width: width / 10,
+    height: height / 10,
+  };
+}
+
+function resolveCitedEvents(eventIds, eventIndex) {
+  if (!Array.isArray(eventIds) || !(eventIndex instanceof Map)) return [];
+  const matched = [];
+  for (const eid of eventIds) {
+    const row = eventIndex.get(eid);
+    if (row) matched.push(row);
+  }
+  return matched;
+}
+
+function pageViewer(docId, totalPages, eventRows, onSelectEvent) {
+  let currentPage = 1;
+  let activeIds = new Set();
+  let currentBlobUrl = null;
+  let loadToken = 0;
+
+  const pageLabel = h("span", { class: "small muted" }, "");
+  const prevBtn = h("button", { type: "button", class: "secondary", onclick: () => setPage(currentPage - 1) }, "Prev");
+  const nextBtn = h("button", { type: "button", class: "secondary", onclick: () => setPage(currentPage + 1) }, "Next");
+  const stage = h("div", { class: "page-stage" });
+  const caption = h("p", { class: "small muted" }, "Select a sentence or event to highlight its source on the page.");
+
+  function clearBlob() {
+    if (currentBlobUrl) {
+      URL.revokeObjectURL(currentBlobUrl);
+      currentBlobUrl = null;
+    }
+  }
+
+  function pageCount() {
+    const maxEventPage = eventRows.reduce((max, r) => Math.max(max, Number(r.page) || 1), 1);
+    return Math.max(1, Number(totalPages) || 0, maxEventPage);
+  }
+
+  function renderBoxes(overlay) {
+    const onThisPage = eventRows.filter((r) => Number(r.page) === currentPage && citationBboxPercent(r.citation));
+    const boxes = onThisPage.map((r) => {
+      const rect = citationBboxPercent(r.citation);
+      const isActive = activeIds.has(r.id);
+      const btn = h("button", {
+        type: "button",
+        class: "bbox-box" + (isActive ? " active" : ""),
+        "aria-label": r.text || r.type,
+        "aria-pressed": String(isActive),
+        onclick: () => {
+          activeIds = new Set([r.id]);
+          renderBoxes(overlay);
+          updateCaption();
+          if (onSelectEvent) onSelectEvent([r.id]);
+        },
+      });
+      btn.style.left = rect.left + "%";
+      btn.style.top = rect.top + "%";
+      btn.style.width = rect.width + "%";
+      btn.style.height = rect.height + "%";
+      return btn;
+    });
+    overlay.replaceChildren(...boxes);
+  }
+
+  function updateCaption() {
+    const activeRows = eventRows.filter((r) => activeIds.has(r.id));
+    if (activeRows.length === 0) {
+      caption.textContent = "Select a sentence or event to highlight its source on the page.";
+      return;
+    }
+    const withBox = activeRows.filter((r) => Number(r.page) === currentPage && citationBboxPercent(r.citation)).length;
+    if (withBox > 0) {
+      caption.textContent = "Highlighted " + withBox + (withBox === 1 ? " bounding box" : " bounding boxes") + " on page " + currentPage + ".";
+    } else {
+      caption.textContent = "Showing page " + currentPage + " (no bounding box recorded for this citation).";
+    }
+  }
+
+  async function loadImage() {
+    const token = ++loadToken;
+    const total = pageCount();
+    pageLabel.textContent = "Page " + currentPage + " of " + total;
+    prevBtn.disabled = currentPage <= 1;
+    nextBtn.disabled = currentPage >= total;
+    stage.replaceChildren(h("div", { class: "states" }, "Loading page " + currentPage + "..."));
+    try {
+      const response = await api("/v1/documents/" + docId + "/pages/" + currentPage + "/image");
+      if (token !== loadToken) return;
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || "Page image unavailable (" + response.status + ").");
+      }
+      const blob = await response.blob();
+      if (token !== loadToken) return;
+      clearBlob();
+      currentBlobUrl = URL.createObjectURL(blob);
+      const img = h("img", { src: currentBlobUrl, alt: "Document page " + currentPage });
+      const overlay = h("div", { class: "bbox-layer" });
+      renderBoxes(overlay);
+      stage.replaceChildren(img, overlay);
+      updateCaption();
+    } catch (e) {
+      if (token !== loadToken) return;
+      if (e instanceof AuthError) return signIn(e.message);
+      clearBlob();
+      stage.replaceChildren(h("div", { class: "states" }, e.message || "Page image unavailable."));
+      updateCaption();
+    }
+  }
+
+  function setPage(nextPage) {
+    const total = pageCount();
+    const clamped = Math.min(Math.max(1, Number(nextPage) || 1), total);
+    if (clamped === currentPage && stage.querySelector("img")) return;
+    currentPage = clamped;
+    loadImage();
+  }
+
+  function highlight(eventIds, targetPage) {
+    activeIds = new Set(eventIds || []);
+    const pageToShow = Number(targetPage) || currentPage;
+    if (pageToShow !== currentPage || !stage.querySelector("img")) {
+      currentPage = Math.min(Math.max(1, pageToShow), pageCount());
+      loadImage();
+    } else {
+      const overlay = stage.querySelector(".bbox-layer");
+      if (overlay) renderBoxes(overlay);
+      updateCaption();
+    }
+  }
+
+  const root = h(
+    "aside",
+    { class: "page-viewer", "aria-label": "Document page viewer" },
+    h("div", { class: "page-viewer-head" }, pageLabel, h("div", { class: "page-viewer-nav" }, prevBtn, nextBtn)),
+    stage,
+    caption,
+  );
+  loadImage();
+  return { el: root, highlight, setPage, clear: clearBlob };
+}
+
 async function documentPage(id) {
   stopPolling();
   const body = h("div", {}, h("div", { class: "states" }, "Loading…"));
   show(h("div", { class: "page" }, h("p", { class: "small" }, h("a", { href: "#/" }, "← All documents")), body));
   let mode = "summary";
   let finishing = null; // the job queued by a confirmation, until it has ended
+  let viewer = null;
 
   async function draw() {
     let info, jobs, events;
@@ -2339,17 +2497,60 @@ async function documentPage(id) {
         ),
       );
     }
-    if (waiting.length > 0) {
-      parts.push(reviewPanel(id, waiting, (jobId) => { finishing = jobId; draw(); }));
+    if (viewer) {
+      viewer.clear();
+      viewer = null;
     }
-    if (info.events > 0) {
-      parts.push(reportSection(), tableSection(events.table), downloads());
-    } else if (!working) {
-      parts.push(h("div", { class: "states" }, "Nothing was read from this document."));
+    let activeEventIds = new Set();
+    const tableRows = (events && events.table) || [];
+    const eventIndex = new Map(tableRows.map((r) => [r.id, r]));
+    const rowElements = new Map();
+    const sentenceElements = [];
+
+    function syncActiveUi(ids) {
+      activeEventIds = new Set(ids || []);
+      for (const [eid, tr] of rowElements.entries()) {
+        tr.classList.toggle("active", activeEventIds.has(eid));
+      }
+      for (const item of sentenceElements) {
+        const hit = item.cites.some((eid) => activeEventIds.has(eid));
+        item.el.classList.toggle("active", hit);
+      }
+    }
+
+    function focusCitation(ids, pageNum) {
+      syncActiveUi(ids);
+      if (viewer) viewer.highlight(ids, pageNum);
+    }
+
+    const showSplit = !working && (Number(info.page_count) > 0 || tableRows.length > 0 || waiting.length > 0);
+    if (showSplit) {
+      viewer = pageViewer(id, info.page_count, tableRows, (ids) => syncActiveUi(ids));
+      const rightPane = h("div", { class: "review-main" });
+      if (waiting.length > 0) {
+        rightPane.append(reviewPanel(id, waiting, (jobId) => { finishing = jobId; draw(); }, (pageNum) => {
+          if (viewer) viewer.setPage(pageNum);
+        }));
+      }
+      if (info.events > 0) {
+        rightPane.append(reportSection(), tableSection(tableRows, focusCitation), downloads());
+      } else {
+        rightPane.append(h("div", { class: "states" }, "Nothing was read from this document."));
+      }
+      parts.push(h("div", { class: "review-split" }, viewer.el, rightPane));
+    } else {
+      if (waiting.length > 0) {
+        parts.push(reviewPanel(id, waiting, (jobId) => { finishing = jobId; draw(); }));
+      }
+      if (info.events > 0) {
+        parts.push(reportSection(), tableSection(tableRows, focusCitation), downloads());
+      } else if (!working) {
+        parts.push(h("div", { class: "states" }, "Nothing was read from this document."));
+      }
     }
     if (!working) parts.push(eraseSection());
     body.replaceChildren(...parts);
-    if (info.events > 0) loadReport();
+    if (info.events > 0) loadReport(eventIndex, sentenceElements, focusCitation);
     if (working) timer = setTimeout(draw, 2000);
   }
 
@@ -2366,15 +2567,47 @@ async function documentPage(id) {
     }
     return h("div", {}, h("h2", {}, "Report"), tabs, reportBox);
   }
-  async function loadReport() {
+  let lastReportArgs = [new Map(), [], null];
+  async function loadReport(eventIndexArg, sentenceElementsArg, focusFnArg) {
+    if (eventIndexArg) lastReportArgs = [eventIndexArg, sentenceElementsArg, focusFnArg];
+    const [eventIndex, sentenceElements, focusFn] = lastReportArgs;
     try {
       const report = await json("/v1/documents/" + id + "/report?mode=" + mode);
+      sentenceElements.length = 0;
       const sections = report.sections.map((s) =>
         h(
           "div",
           {},
           s.heading ? h("h3", {}, s.heading) : null,
-          h("ul", {}, s.sentences.map((x) => h("li", {}, x.text, h("span", { class: "cite" }, x.cites.map((c) => c.split(":").pop()).join(", "))))),
+          h("ul", {}, s.sentences.map((x) => {
+            const cites = Array.isArray(x.cites) ? x.cites : [];
+            const citedRows = resolveCitedEvents(cites, eventIndex);
+            const targetPage = citedRows.length > 0 ? (citedRows[0].citation ? citedRows[0].citation.page : citedRows[0].page) : null;
+            const activate = () => {
+              if (focusFn && cites.length > 0) focusFn(cites, targetPage);
+            };
+            const li = h(
+              "li",
+              cites.length > 0
+                ? {
+                    class: "cite-sentence",
+                    tabIndex: 0,
+                    onclick: activate,
+                    onfocus: activate,
+                    onkeydown: (ev) => {
+                      if (ev.key === "Enter" || ev.key === " ") {
+                        ev.preventDefault();
+                        activate();
+                      }
+                    },
+                  }
+                : {},
+              x.text,
+              cites.length > 0 ? h("span", { class: "cite" }, cites.map((c) => c.split(":").pop()).join(", ")) : null,
+            );
+            if (cites.length > 0) sentenceElements.push({ cites, el: li });
+            return li;
+          })),
         ),
       );
       reportBox.replaceChildren(...(sections.length ? sections : [h("p", { class: "muted" }, "Nothing to report.")]));
@@ -2384,7 +2617,7 @@ async function documentPage(id) {
     }
   }
 
-  function tableSection(rows) {
+  function tableSection(rows, focusFn) {
     return h(
       "div",
       {},
@@ -2399,16 +2632,35 @@ async function documentPage(id) {
           h(
             "tbody",
             {},
-            rows.map((r) =>
-              h(
+            rows.map((r) => {
+              const pageNum = r.citation ? r.citation.page : r.page;
+              const hasBox = Boolean(citationBboxPercent(r.citation));
+              const activate = () => {
+                if (focusFn) focusFn([r.id], pageNum);
+                else if (viewer) viewer.highlight([r.id], pageNum);
+              };
+              const tr = h(
                 "tr",
-                { class: r.severity },
+                {
+                  class: (r.severity || "") + " click",
+                  tabIndex: 0,
+                  onclick: activate,
+                  onfocus: activate,
+                  onkeydown: (ev) => {
+                    if (ev.key === "Enter" || ev.key === " ") {
+                      ev.preventDefault();
+                      activate();
+                    }
+                  },
+                },
                 h("td", {}, r.group + " · " + r.type.replaceAll("_", " ")),
                 h("td", {}, r.text),
-                h("td", { class: "num" }, r.page),
+                h("td", { class: "num" }, pageNum + (hasBox ? " · box" : "")),
                 h("td", { class: "num" }, Math.round(r.confidence_per_mille / 10) + "%"),
-              ),
-            ),
+              );
+              rowElements.set(r.id, tr);
+              return tr;
+            }),
           ),
         ),
       ),
@@ -2644,17 +2896,17 @@ function pageCoverageBadges(notes) {
   return badges;
 }
 
-function reviewPanel(id, waiting, saved) {
+function reviewPanel(id, waiting, saved, onSelectPage) {
   return h(
     "div",
     {},
     h("h2", {}, "Needs your review"),
     h("p", { class: "muted" }, "ClearCut could not settle these pages on its own. Check each one against the original, correct anything that is wrong and confirm it. Your confirmation is recorded against your key. ClearCut still checks the arithmetic and will not accept figures that do not add up."),
-    waiting.map((page) => pageForm(id, page, saved)),
+    waiting.map((page) => pageForm(id, page, saved, onSelectPage)),
   );
 }
 
-function pageForm(id, waiting, saved) {
+function pageForm(id, waiting, saved, onSelectPage) {
   const r = normalise(waiting.reading);
   const messages = h("div", { role: "alert" });
   const linesBox = h("div", { class: "table-wrap" });
@@ -2725,7 +2977,13 @@ function pageForm(id, waiting, saved) {
   return h(
     "div",
     { class: "card review" },
-    h("div", { class: "row" }, h("h3", {}, "Page " + waiting.page), ...pageCoverageBadges(waiting.notes)),
+    h(
+      "div",
+      { class: "row" },
+      h("h3", {}, "Page " + waiting.page),
+      onSelectPage ? h("button", { type: "button", class: "secondary", onclick: () => onSelectPage(waiting.page) }, "View page " + waiting.page) : null,
+      ...pageCoverageBadges(waiting.notes),
+    ),
     h("p", {}, reasonText),
     problems.length ? h("ul", { class: "small" }, problems.map((t) => h("li", {}, t))) : null,
     waiting.reading ? h("p", { class: "small muted" }, "The form shows what the reader made of the page, which may be wrong.") : h("p", { class: "small muted" }, "Nothing could be read from this page, so the form is blank."),

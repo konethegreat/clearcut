@@ -93,6 +93,24 @@ impl From<Confidence> for u16 {
     }
 }
 
+/// A bounding box mapped into pixel coordinates on a rendered page image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PixelRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A bounding box mapped into percentage coordinates (`0.0..=100.0`) for UI overlays.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PercentRect {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 /// Where on a page a fact was found.
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -106,8 +124,9 @@ pub enum Locator {
 }
 
 impl Locator {
-    fn validate(self) -> Result<()> {
-        match self {
+    /// Validates that a text span or per-mille bounding box lies within valid page bounds.
+    pub fn validate(&self) -> Result<()> {
+        match *self {
             Locator::TextSpan { start, end } if start >= end => {
                 Err(Error::InvalidEvent("text span must end after it starts"))
             }
@@ -120,6 +139,56 @@ impl Locator {
                 Err(Error::InvalidEvent("bounding box must lie within the page"))
             }
             _ => Ok(()),
+        }
+    }
+
+    /// Maps a bounding box to integer pixel coordinates on a rendered page of `(page_width, page_height)`.
+    /// Returns `Ok(None)` for `TextSpan` locators.
+    pub fn to_pixel_rect(&self, page_width: u32, page_height: u32) -> Result<Option<PixelRect>> {
+        if page_width == 0 || page_height == 0 {
+            return Err(Error::InvalidEvent("page dimensions must be greater than zero"));
+        }
+        self.validate()?;
+        match *self {
+            Locator::TextSpan { .. } => Ok(None),
+            Locator::BoundingBox { x, y, width, height } => {
+                let scale_coord = |per_mille: u16, dim: u32| -> u64 {
+                    (u64::from(per_mille) * u64::from(dim) + 500) / u64::from(PER_MILLE)
+                };
+                let px_x = scale_coord(x, page_width).min(u64::from(page_width - 1)) as u32;
+                let px_y = scale_coord(y, page_height).min(u64::from(page_height - 1)) as u32;
+                let right = scale_coord(x + width, page_width);
+                let bottom = scale_coord(y + height, page_height);
+                let px_width = right
+                    .saturating_sub(u64::from(px_x))
+                    .max(1)
+                    .min(u64::from(page_width - px_x)) as u32;
+                let px_height = bottom
+                    .saturating_sub(u64::from(px_y))
+                    .max(1)
+                    .min(u64::from(page_height - px_y)) as u32;
+                Ok(Some(PixelRect {
+                    x: px_x,
+                    y: px_y,
+                    width: px_width,
+                    height: px_height,
+                }))
+            }
+        }
+    }
+
+    /// Maps a bounding box to percentage coordinates (`0.0..=100.0`) for UI overlays.
+    /// Returns `Ok(None)` for `TextSpan` locators.
+    pub fn to_percent_rect(&self) -> Result<Option<PercentRect>> {
+        self.validate()?;
+        match *self {
+            Locator::TextSpan { .. } => Ok(None),
+            Locator::BoundingBox { x, y, width, height } => Ok(Some(PercentRect {
+                left: f64::from(x) / 10.0,
+                top: f64::from(y) / 10.0,
+                width: f64::from(width) / 10.0,
+                height: f64::from(height) / 10.0,
+            })),
         }
     }
 }
@@ -135,6 +204,37 @@ pub struct Citation {
     pub page: NonZeroU32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locator: Option<Locator>,
+}
+
+impl Citation {
+    /// Validates that the citation has a non-empty document ID and a valid optional locator.
+    pub fn validate(&self) -> Result<()> {
+        if self.document.as_str().is_empty() {
+            return Err(Error::InvalidEvent("document id must not be empty"));
+        }
+        if let Some(locator) = &self.locator {
+            locator.validate()?;
+        }
+        Ok(())
+    }
+
+    /// Maps the citation's bounding box (if present) to pixel coordinates for a rendered page.
+    pub fn to_pixel_rect(&self, page_width: u32, page_height: u32) -> Result<Option<PixelRect>> {
+        self.validate()?;
+        match &self.locator {
+            Some(locator) => locator.to_pixel_rect(page_width, page_height),
+            None => Ok(None),
+        }
+    }
+
+    /// Maps the citation's bounding box (if present) to percentage coordinates (`0.0..=100.0`).
+    pub fn to_percent_rect(&self) -> Result<Option<PercentRect>> {
+        self.validate()?;
+        match &self.locator {
+            Some(locator) => locator.to_percent_rect(),
+            None => Ok(None),
+        }
+    }
 }
 
 /// Who or what produced the event.
@@ -200,9 +300,7 @@ impl Event {
         if parts.id.as_str().is_empty() {
             return Err(Error::InvalidEvent("event id must not be empty"));
         }
-        if parts.citation.document.as_str().is_empty() {
-            return Err(Error::InvalidEvent("document id must not be empty"));
-        }
+        parts.citation.validate()?;
         if parts.supersedes.as_ref() == Some(&parts.id) {
             return Err(Error::InvalidEvent("an event cannot supersede itself"));
         }
@@ -210,9 +308,6 @@ impl Event {
             return Err(Error::InvalidEvent(
                 "all amounts in one event must share a currency",
             ));
-        }
-        if let Some(locator) = parts.citation.locator {
-            locator.validate()?;
         }
         Ok(Self {
             id: parts.id,

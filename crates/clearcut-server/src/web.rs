@@ -14,7 +14,7 @@ use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
-                   img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+                   img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 // Crawlers and some browsers still ask for /favicon.ico even when the page links an SVG.
 const ROBOTS: &str = "User-agent: *\nAllow: /\nDisallow: /v1/\nDisallow: /health\n";
@@ -430,6 +430,37 @@ mod tests {
         // The batch path must not reintroduce markup from a file name or the server.
         for forbidden in ["innerHTML", "outerHTML", "insertAdjacentHTML"] {
             assert!(!js.contains(forbidden), "{forbidden} in app.js");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_review_ui_renders_side_by_side_page_viewer_and_bbox_highlighting() {
+        let (_, headers, js) = fetch("/app.js").await;
+        let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+        assert!(csp.contains("img-src 'self' blob:"), "{csp}");
+        for marker in [
+            "function citationBboxPercent",
+            "function resolveCitedEvents",
+            "function pageViewer",
+            "review-split",
+            "bbox-layer",
+            "bbox-box",
+            "cite-sentence",
+            "/pages/",
+            "/image",
+        ] {
+            assert!(js.contains(marker), "{marker} in app.js");
+        }
+        let (_, _, css) = fetch("/app.css").await;
+        for marker in [
+            ".review-split",
+            ".page-viewer",
+            ".page-stage",
+            ".bbox-layer",
+            ".bbox-box.active",
+            ".cite-sentence",
+        ] {
+            assert!(css.contains(marker), "{marker} in app.css");
         }
     }
 }

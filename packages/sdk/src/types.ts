@@ -114,6 +114,22 @@ export type Locator =
   | { type: "text_span"; start: number; end: number }
   | { type: "bounding_box"; x: number; y: number; width: number; height: number };
 
+/** A bounding box mapped into integer pixel coordinates on a rendered page image. */
+export interface PixelRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** A bounding box mapped into percentage coordinates (0 to 100) for UI overlays. */
+export interface PercentRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 /** Who or what produced an event. */
 export type Extractor =
   | { type: "rule"; name: string }
@@ -188,6 +204,8 @@ export interface EventRow {
   severity: EventSeverity;
   confidence_per_mille: number;
   page: number;
+  /** Full citation with optional locator (text span or per-mille bounding box). */
+  citation?: Citation;
   /** The template sentence that tells this event. */
   text: string;
 }

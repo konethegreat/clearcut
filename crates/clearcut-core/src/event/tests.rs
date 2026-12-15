@@ -416,3 +416,90 @@ fn deserialising_rejects_an_invalid_date() {
     value["date"] = json!("2026-02-30");
     assert!(serde_json::from_value::<Event>(value).is_err());
 }
+
+// ---------- citation-to-bbox contract ----------
+
+#[test]
+fn maps_bounding_box_to_pixel_and_percent_rects() {
+    let mut c = citation();
+    c.locator = Some(Locator::BoundingBox {
+        x: 125,
+        y: 250,
+        width: 500,
+        height: 100,
+    });
+    assert_eq!(
+        c.to_pixel_rect(1000, 2000).unwrap(),
+        Some(PixelRect {
+            x: 125,
+            y: 500,
+            width: 500,
+            height: 200,
+        })
+    );
+    assert_eq!(
+        c.to_percent_rect().unwrap(),
+        Some(PercentRect {
+            left: 12.5,
+            top: 25.0,
+            width: 50.0,
+            height: 10.0,
+        })
+    );
+}
+
+#[test]
+fn maps_full_page_and_tiny_bounding_boxes_safely() {
+    let full = Locator::BoundingBox {
+        x: 0,
+        y: 0,
+        width: PER_MILLE,
+        height: PER_MILLE,
+    };
+    assert_eq!(
+        full.to_pixel_rect(800, 1200).unwrap(),
+        Some(PixelRect {
+            x: 0,
+            y: 0,
+            width: 800,
+            height: 1200,
+        })
+    );
+
+    let tiny = Locator::BoundingBox {
+        x: 999,
+        y: 999,
+        width: 1,
+        height: 1,
+    };
+    let rect = tiny.to_pixel_rect(100, 100).unwrap().unwrap();
+    assert!(rect.width >= 1 && rect.height >= 1);
+    assert!(rect.x + rect.width <= 100);
+    assert!(rect.y + rect.height <= 100);
+}
+
+#[test]
+fn text_span_and_absent_locator_map_to_none_and_zero_dims_fail() {
+    let mut c = citation();
+    assert_eq!(c.to_pixel_rect(800, 600).unwrap(), None);
+    assert_eq!(c.to_percent_rect().unwrap(), None);
+
+    c.locator = Some(Locator::TextSpan { start: 10, end: 25 });
+    assert_eq!(c.to_pixel_rect(800, 600).unwrap(), None);
+    assert_eq!(c.to_percent_rect().unwrap(), None);
+
+    c.locator = Some(Locator::BoundingBox {
+        x: 10,
+        y: 10,
+        width: 50,
+        height: 50,
+    });
+    assert_eq!(
+        c.to_pixel_rect(0, 600),
+        Err(invalid("page dimensions must be greater than zero"))
+    );
+    assert_eq!(
+        c.to_pixel_rect(800, 0),
+        Err(invalid("page dimensions must be greater than zero"))
+    );
+}

@@ -360,6 +360,13 @@ export class ClearCutClient {
     return pages;
   }
 
+  /** URL for a rendered page image (`GET /v1/documents/{id}/pages/{page}/image`). */
+  pageImageUrl(documentId: string, page: number): string {
+    const id = checkedId("documentId", documentId);
+    const number = checkedPage(page);
+    return `${this.#baseUrl}/v1/documents/${id}/pages/${number}/image`;
+  }
+
   /**
    * Confirms one page with a person's reading, in the same shape a model
    * returns. Needs `documents:write`. The checks still run: a reading that is

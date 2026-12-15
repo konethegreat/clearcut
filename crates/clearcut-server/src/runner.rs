@@ -162,6 +162,16 @@ fn limits_from(check: &KeyCheck) -> ModelLimits {
     limits
 }
 
+/// Builds the document worker client if `CLEARCUT_WORKER_URL` and `CLEARCUT_WORKER_TOKEN` are set.
+pub fn configured_worker(env: &LocalEnv) -> Result<Option<Arc<HttpWorker>>, String> {
+    let (Some(url), Some(token)) = (env.get("CLEARCUT_WORKER_URL"), env.get("CLEARCUT_WORKER_TOKEN")) else {
+        return Ok(None);
+    };
+    let worker = HttpWorker::new(&url, &token)
+        .map_err(|e| format!("the document worker settings are not valid: {e}"))?;
+    Ok(Some(Arc::new(worker)))
+}
+
 /// Starts the runner if a worker is configured. `Err` is a message for the person starting the
 /// server (never a secret).
 pub fn start(
@@ -169,15 +179,13 @@ pub fn start(
     store: &Store,
     objects: LocalDisk,
     keys: TenantKeys,
+    worker: Option<Arc<HttpWorker>>,
     stopped: Receiver<bool>,
 ) -> Result<Option<JoinHandle<()>>, String> {
-    let (Some(url), Some(token)) = (env.get("CLEARCUT_WORKER_URL"), env.get("CLEARCUT_WORKER_TOKEN")) else {
+    let Some(worker) = worker else {
         tracing::warn!("CLEARCUT_WORKER_URL and CLEARCUT_WORKER_TOKEN are not set: documents will be stored but not read");
         return Ok(None);
     };
-    let worker = HttpWorker::new(&url, &token)
-        .map_err(|e| format!("the document worker settings are not valid: {e}"))?;
-    let worker = Arc::new(worker);
     let config = RunnerConfig::new(format!("server-{}", std::process::id()))
         .map_err(|e| e.to_string())?
         .with_concurrency(runner_concurrency(
