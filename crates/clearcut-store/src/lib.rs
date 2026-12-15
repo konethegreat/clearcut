@@ -190,6 +190,52 @@ fn like_pattern(query: &str) -> String {
     pattern
 }
 
+const EARLIER_DOCUMENTS_WITH_INVOICE_NUMBER_SQL: &str = "with earlier as ( \
+     select d.id, d.created_at \
+     from documents d \
+     where d.tenant_id = $1 \
+       and (d.created_at, d.id) < \
+           (select created_at, id from documents where tenant_id = $1 and id = $2) \
+       and exists ( \
+           select 1 from events n \
+           where n.tenant_id = $1 and n.document_id = d.id \
+             and n.event_type = 'invoice_number_stated' \
+             and not exists (select 1 from events s \
+                             where s.tenant_id = $1 and s.document_id = n.document_id \
+                               and s.supersedes = n.id) \
+             and n.body -> 'payload' ->> 'number' = $3 \
+       ) \
+ ) \
+ select e.document_id, e.body \
+ from events e \
+ join earlier d on d.id = e.document_id \
+ where e.tenant_id = $1 \
+   and not exists (select 1 from events s \
+                   where s.tenant_id = $1 and s.document_id = e.document_id \
+                     and s.supersedes = e.id) \
+ order by d.created_at, d.id, e.seq";
+
+const SEARCH_EVENTS_SQL: &str =
+    "select d.id, d.status, d.page_count, d.original_filename, d.created_at, e.body \
+     from events e \
+     join documents d on d.tenant_id = e.tenant_id and d.id = e.document_id \
+     where e.tenant_id = $1 \
+       and not exists (select 1 from events s \
+                       where s.tenant_id = e.tenant_id and s.document_id = e.document_id \
+                         and s.supersedes = e.id) \
+       and e.search_text is not null \
+       and e.search_text ilike $2 escape '\\' \
+       and (e.body -> 'payload' ->> 'name' ilike $2 escape '\\' \
+         or e.body -> 'payload' ->> 'vat_number' ilike $2 escape '\\' \
+         or e.body -> 'payload' ->> 'number' ilike $2 escape '\\' \
+         or e.body -> 'payload' ->> 'description' ilike $2 escape '\\' \
+         or e.body -> 'payload' ->> 'terms' ilike $2 escape '\\' \
+         or e.body -> 'payload' ->> 'original_invoice_number' ilike $2 escape '\\' \
+         or e.body -> 'payload' ->> 'message' ilike $2 escape '\\' \
+         or e.body ->> 'date' ilike $2 escape '\\') \
+     order by d.created_at desc, d.id, e.seq \
+     limit $3";
+
 /// One line of a tenant's list of documents.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentSummary {
@@ -710,37 +756,12 @@ impl Store {
         // the other's candidate. Only documents that state the number are looked at, so the
         // scan does not walk every event of the account; the other three facts are checked in
         // the core.
-        let rows: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
-            "with earlier as ( \
-                 select d.id, d.created_at \
-                 from documents d \
-                 where d.tenant_id = $1 \
-                   and (d.created_at, d.id) < \
-                       (select created_at, id from documents where tenant_id = $1 and id = $2) \
-                   and exists ( \
-                       select 1 from events n \
-                       where n.tenant_id = $1 and n.document_id = d.id \
-                         and n.event_type = 'invoice_number_stated' \
-                         and not exists (select 1 from events s \
-                                         where s.tenant_id = $1 and s.document_id = n.document_id \
-                                           and s.supersedes = n.id) \
-                         and n.body -> 'payload' ->> 'number' = $3 \
-                   ) \
-             ) \
-             select e.document_id, e.body \
-             from events e \
-             join earlier d on d.id = e.document_id \
-             where e.tenant_id = $1 \
-               and not exists (select 1 from events s \
-                               where s.tenant_id = $1 and s.document_id = e.document_id \
-                                 and s.supersedes = e.id) \
-             order by d.created_at, d.id, e.seq",
-        )
-        .bind(tenant.0)
-        .bind(document.0)
-        .bind(invoice_number)
-        .fetch_all(&mut *tx)
-        .await?;
+        let rows: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(EARLIER_DOCUMENTS_WITH_INVOICE_NUMBER_SQL)
+            .bind(tenant.0)
+            .bind(document.0)
+            .bind(invoice_number)
+            .fetch_all(&mut *tx)
+            .await?;
         tx.commit().await?;
 
         let mut documents: Vec<(DocId, Vec<Event>)> = Vec::new();
@@ -788,30 +809,12 @@ impl Store {
             String,
             OffsetDateTime,
             serde_json::Value,
-        )> = sqlx::query_as(
-            "select d.id, d.status, d.page_count, d.original_filename, d.created_at, e.body \
-                 from events e \
-                 join documents d on d.tenant_id = e.tenant_id and d.id = e.document_id \
-                 where e.tenant_id = $1 \
-                   and not exists (select 1 from events s \
-                                   where s.tenant_id = e.tenant_id and s.document_id = e.document_id \
-                                     and s.supersedes = e.id) \
-                   and (e.body -> 'payload' ->> 'name' ilike $2 escape '\\' \
-                     or e.body -> 'payload' ->> 'vat_number' ilike $2 escape '\\' \
-                     or e.body -> 'payload' ->> 'number' ilike $2 escape '\\' \
-                     or e.body -> 'payload' ->> 'description' ilike $2 escape '\\' \
-                     or e.body -> 'payload' ->> 'terms' ilike $2 escape '\\' \
-                     or e.body -> 'payload' ->> 'original_invoice_number' ilike $2 escape '\\' \
-                     or e.body -> 'payload' ->> 'message' ilike $2 escape '\\' \
-                     or e.body ->> 'date' ilike $2 escape '\\') \
-                 order by d.created_at desc, d.id, e.seq \
-                 limit $3",
-        )
-        .bind(tenant.0)
-        .bind(&pattern)
-        .bind(limit)
-        .fetch_all(&mut *tx)
-        .await?;
+        )> = sqlx::query_as(SEARCH_EVENTS_SQL)
+            .bind(tenant.0)
+            .bind(&pattern)
+            .bind(limit)
+            .fetch_all(&mut *tx)
+            .await?;
         tx.commit().await?;
         rows.into_iter()
             .map(|(id, status, page_count, original_filename, created_at, body)| {
