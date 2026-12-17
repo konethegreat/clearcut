@@ -2400,6 +2400,17 @@ async fn search_events_query_plan_uses_trigram_index(pool: PgPool) {
         .append_events(tenant, doc, &events_of(doc, 1, &[]))
         .await
         .unwrap();
+    // Seed enough non-matching rows so the planner chooses the GIN trigram
+    // index instead of scanning a single-page B-tree on documents/events.
+    for seed in 2_u8..=201 {
+        let other = store.add_document(tenant, &new_document(seed)).await.unwrap().id;
+        let mut ext = extraction(other);
+        ext.supplier.as_mut().unwrap().value.name = "Other (Pty) Ltd".into();
+        let events = derive_events(&ext, NonZeroU32::new(1).unwrap(), &[])
+            .unwrap()
+            .events;
+        store.append_events(tenant, other, &events).await.unwrap();
+    }
     sqlx::query("analyze events;").execute(&pool).await.unwrap();
     sqlx::query("analyze documents;").execute(&pool).await.unwrap();
 
