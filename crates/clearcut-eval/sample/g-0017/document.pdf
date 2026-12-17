@@ -1,0 +1,75 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 608 >>
+stream
+BT
+/F1 10 Tf
+16 TL
+50 792 Td
+(TAX INVOICE) Tj T*
+(Vaal Industrial Supplies CC) Tj T*
+(44Voortrekker Street, Vereeniging, 1939) Tj T*
+(VAT No: 4999900206) Tj T*
+(Number: VI-4012) Tj T*
+(Date: 2026-08-21) Tj T*
+(Bill to: Sample Client \(Pty\) Ltd) Tj T*
+(1 Example Road, Midrand, 1685) Tj T*
+(Customer VAT No: 4999900301) Tj T*
+() Tj T*
+(Hydraulic hose, 2m | qty 5 | price 320.00 | total 1600.00 | VAT 15%) Tj T*
+(Pressure gauge, 0-250 bar | qty 4 | price 480.00 | total 1920.00 | VAT 15%) Tj T*
+(Coupling kit, brass | qty 10 | price 150.00 | total 1500.00 | VAT 15%) Tj T*
+(Carried forward: 5020.00) Tj T*
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 381 >>
+stream
+BT
+/F1 10 Tf
+16 TL
+50 792 Td
+(TAX INVOICE \(continued\)) Tj T*
+(Brought forward: 4920.00) Tj T*
+(Safety valve, 1 inch | qty 2 | price 650.00 | total 1300.00 | VAT 15%) Tj T*
+(Filter cartridge | qty 6 | price 220.00 | total 1320.00 | VAT 15%) Tj T*
+() Tj T*
+(Net: 7640.00) Tj T*
+(VAT: 1146.00) Tj T*
+(Total: ZAR 8786.00) Tj T*
+(Due date: 2026-09-20) Tj T*
+(Terms: 30 days) Tj T*
+ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000317 00000 n 
+0000000975 00000 n 
+0000001101 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1532
+%%EOF

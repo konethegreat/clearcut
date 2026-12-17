@@ -128,6 +128,9 @@ pub struct Report {
     /// Critical fields, all outcomes (the accuracy is before any review).
     pub critical: Tally,
     pub non_critical: Tally,
+    /// Carried-forward and brought-forward figures (a subset of `critical`),
+    /// reported separately when present so multi-page balance accuracy is visible.
+    pub carried: Tally,
     /// Cases that ended in review, out of cases that finished.
     pub review_rate: Ratio,
     pub validation: ValidationAgreement,
@@ -212,6 +215,16 @@ impl Report {
             self.validation.recall()
         );
         let _ = writeln!(out, "- Citation accuracy: {}", self.citation);
+        if self.carried.total() > 0 {
+            let _ = writeln!(
+                out,
+                "- Carried balances: {} ({} correct, {} errors, {} silent)",
+                self.carried.accuracy(),
+                self.carried.correct,
+                self.carried.errors(),
+                self.carried.silent_errors()
+            );
+        }
         let _ = writeln!(
             out,
             "- Tokens: {} in, {} out ({} of {} cases reported usage)",

@@ -15,13 +15,13 @@ fn case(id: &str) -> SampleCase {
 }
 
 #[test]
-fn there_are_fifteen_cases_numbered_in_order_and_ten_are_dev_and_five_test() {
+fn there_are_eighteen_cases_numbered_in_order_and_twelve_are_dev_and_six_test() {
     let all = cases();
     let ids: Vec<&str> = all.iter().map(|c| c.label.case.as_str()).collect();
-    let expected: Vec<String> = (1..=15).map(|n| format!("g-{n:04}")).collect();
+    let expected: Vec<String> = (1..=18).map(|n| format!("g-{n:04}")).collect();
     assert_eq!(ids, expected.iter().map(String::as_str).collect::<Vec<_>>());
-    assert_eq!(all.iter().filter(|c| c.label.split == Split::Dev).count(), 10);
-    assert_eq!(all.iter().filter(|c| c.label.split == Split::Test).count(), 5);
+    assert_eq!(all.iter().filter(|c| c.label.split == Split::Dev).count(), 12);
+    assert_eq!(all.iter().filter(|c| c.label.split == Split::Test).count(), 6);
     assert!(all.iter().all(|c| c.label.provenance.tier == Tier::Synthetic));
 }
 
@@ -88,6 +88,14 @@ fn what_the_label_says_is_printed_on_the_page_it_cites() {
             on(t.page.get(), &t.vat);
             on(t.page.get(), &t.gross);
         }
+        for carried in &truth.carried {
+            if let Some(bf) = &carried.brought_forward {
+                on(carried.page.get(), bf);
+            }
+            if let Some(cf) = &carried.carried_forward {
+                on(carried.page.get(), cf);
+            }
+        }
         if let Some(due) = &truth.due {
             on(due.page.get(), &due.date.to_string());
         }
@@ -104,9 +112,9 @@ fn the_sample_set_passes_its_own_check_and_meets_the_shape_targets() {
     let report = check_set(dir.path()).unwrap();
     assert!(report.is_ok(), "{}", report.render());
     let c = &report.coverage;
-    assert_eq!(c.cases, 15);
-    assert_eq!((c.dev, c.test), (10, 5));
-    assert_eq!(c.synthetic, 15);
+    assert_eq!(c.cases, 18);
+    assert_eq!((c.dev, c.test), (12, 6));
+    assert_eq!(c.synthetic, 18);
     assert!(c.suppliers >= 12, "{}", c.suppliers);
     assert!(c.with_expected_findings >= 4, "{}", c.with_expected_findings);
     for tag in [
@@ -118,6 +126,7 @@ fn the_sample_set_passes_its_own_check_and_meets_the_shape_targets() {
         "no-vat",
         "foreign-currency",
         "wrong-totals",
+        "carried-balance",
     ] {
         assert!(c.tags.contains_key(tag), "no case is tagged {tag}");
     }
@@ -163,7 +172,13 @@ fn the_interesting_cases_are_really_what_they_claim() {
         case("g-0006").label.expect.findings,
         ["compliance:supplier_vat_number"]
     );
+    assert_eq!(case("g-0017").label.expect.findings, ["balance_mismatch:1"]);
     assert!(case("g-0001").label.expect.findings.is_empty());
+    assert!(case("g-0016").label.expect.findings.is_empty());
+    assert!(case("g-0018").label.expect.findings.is_empty());
+    assert_eq!(case("g-0016").label.truth.carried.len(), 3);
+    assert_eq!(case("g-0017").label.truth.carried.len(), 2);
+    assert_eq!(case("g-0018").label.truth.carried.len(), 2);
 }
 
 #[test]
@@ -292,7 +307,7 @@ mod results {
     fn there_is_one_result_per_case_and_one_ends_in_review() {
         let all = results();
         let ids: Vec<&str> = all.iter().map(|r| r.case.as_str()).collect();
-        let expected: Vec<String> = (1..=15).map(|n| format!("g-{n:04}")).collect();
+        let expected: Vec<String> = (1..=18).map(|n| format!("g-{n:04}")).collect();
         assert_eq!(ids, expected.iter().map(String::as_str).collect::<Vec<_>>());
         let in_review: Vec<&str> = all
             .iter()
@@ -307,7 +322,7 @@ mod results {
     fn the_test_split_is_clean_so_it_passes_the_gate() {
         let report = score(&inputs(), &gate(SplitChoice::Test), Vec::new());
         assert!(report.passed(), "{:?}", report.gate.failures);
-        assert_eq!(report.cases, 5);
+        assert_eq!(report.cases, 6);
         assert!(report.silent_critical_errors.is_empty());
     }
 

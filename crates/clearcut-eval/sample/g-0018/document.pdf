@@ -1,0 +1,75 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 617 >>
+stream
+BT
+/F1 10 Tf
+16 TL
+50 792 Td
+(TAX INVOICE) Tj T*
+(Mpumalanga Timber \(Pty\) Ltd) Tj T*
+(71 Henshall Street, Mbombela, 1200) Tj T*
+(VAT No: 4999900207) Tj T*
+(Number: MT-8820) Tj T*
+(Date: 2026-09-02) Tj T*
+(Bill to: Sample Client \(Pty\) Ltd) Tj T*
+(1 Example Road, Midrand, 1685) Tj T*
+(Customer VAT No: 4999900301) Tj T*
+() Tj T*
+(Pine structural timber, 38x114 | qty 40 | price 125.00 | total 5000.00 | VAT 15%) Tj T*
+(Shutterply board, 18mm | qty 18 | price 490.00 | total 8820.00 | VAT 15%) Tj T*
+(Treated poles, 2.4m | qty 25 | price 198.00 | total 4950.00 | VAT 15%) Tj T*
+(Carried forward: 18770.00) Tj T*
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 385 >>
+stream
+BT
+/F1 10 Tf
+16 TL
+50 792 Td
+(TAX INVOICE \(continued\)) Tj T*
+(Brought forward: 18770.00) Tj T*
+(Wood preservative, 5L | qty 6 | price 340.00 | total 2040.00 | VAT 15%) Tj T*
+(Delivery, flatbed | qty 1 | price 850.00 | total 850.00 | VAT 15%) Tj T*
+() Tj T*
+(Net: 21660.00) Tj T*
+(VAT: 3249.00) Tj T*
+(Total: ZAR 24909.00) Tj T*
+(Due date: 2026-10-02) Tj T*
+(Terms: 30 days) Tj T*
+ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000317 00000 n 
+0000000984 00000 n 
+0000001110 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1545
+%%EOF

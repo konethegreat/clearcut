@@ -138,6 +138,7 @@ fn write_case(request: &NewCase<'_>, folder: &Path, id: &str, extension: &str) -
             recipient: None,
             lines: Vec::new(),
             stated_totals: None,
+            carried: Vec::new(),
             due: None,
             credit_note: None,
         },

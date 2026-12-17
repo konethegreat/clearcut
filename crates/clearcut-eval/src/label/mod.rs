@@ -15,7 +15,9 @@
 
 use crate::decimal::{parse_money, parse_quantity_milli, DecimalError};
 use clearcut_core::event::{Confidence, DocumentId, Extractor};
-use clearcut_core::extraction::{CreditNoteRef, DueTerms, ExtractedLine, Extraction, Party, Sourced};
+use clearcut_core::extraction::{
+    CarriedTotals, CreditNoteRef, DueTerms, ExtractedLine, Extraction, Party, Sourced,
+};
 use clearcut_core::{Currency, InvoiceTotals, TaxCategory};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
@@ -126,6 +128,17 @@ pub struct TotalsLabel {
     pub page: NonZeroU32,
 }
 
+/// The page-continuation figures printed on one page (not recomputed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CarriedLabel {
+    pub page: NonZeroU32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brought_forward: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried_forward: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DueLabel {
@@ -160,6 +173,8 @@ pub struct Truth {
     pub lines: Vec<LineLabel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stated_totals: Option<TotalsLabel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carried: Vec<CarriedLabel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due: Option<DueLabel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -422,6 +437,9 @@ impl Truth {
         if let Some(t) = &self.stated_totals {
             out.push(("stated_totals".to_string(), t.page.get()));
         }
+        for (index, c) in self.carried.iter().enumerate() {
+            out.push((format!("carried[{index}]"), c.page.get()));
+        }
         if let Some(d) = &self.due {
             out.push(("due".to_string(), d.page.get()));
         }
@@ -505,6 +523,33 @@ impl Truth {
             })
             .transpose()?;
 
+        let mut carried = Vec::with_capacity(self.carried.len());
+        for (index, c) in self.carried.iter().enumerate() {
+            if c.brought_forward.is_none() && c.carried_forward.is_none() {
+                return Err(TruthError {
+                    field: format!("carried[{index}]"),
+                    kind: TruthErrorKind::Empty,
+                });
+            }
+            let brought_forward = c
+                .brought_forward
+                .as_deref()
+                .map(|text| money(&format!("carried[{index}].brought_forward"), text))
+                .transpose()?;
+            let carried_forward = c
+                .carried_forward
+                .as_deref()
+                .map(|text| money(&format!("carried[{index}].carried_forward"), text))
+                .transpose()?;
+            carried.push(certain(
+                CarriedTotals {
+                    brought_forward,
+                    carried_forward,
+                },
+                c.page,
+            ));
+        }
+
         let due = self.due.as_ref().map(|d| {
             certain(
                 DueTerms {
@@ -539,7 +584,7 @@ impl Truth {
             recipient,
             lines,
             stated_totals,
-            carried: Vec::new(),
+            carried,
             due,
             credit_note,
         })

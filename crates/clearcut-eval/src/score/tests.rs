@@ -901,3 +901,58 @@ fn precision_and_recall_are_not_the_same_thing() {
     assert_eq!(report.validation.precision(), Ratio::new(1, 2));
     assert_eq!(report.validation.recall(), Ratio::new(1, 1));
 }
+
+#[test]
+fn carried_balances_are_scored_as_critical_and_flagged_on_chain_mismatch() {
+    use clearcut_core::extraction::{CarriedTotals, Sourced};
+    use std::num::NonZeroU32;
+
+    let carried_entry = |page: u32, brought: Option<i64>, forward: Option<i64>| Sourced {
+        value: CarriedTotals {
+            brought_forward: brought.map(Money::zar),
+            carried_forward: forward.map(Money::zar),
+        },
+        page: NonZeroU32::new(page).unwrap(),
+        locator: None,
+        confidence: Confidence::CERTAIN,
+    };
+
+    // Matching carried figures score 2/2 in carried and appear in the markdown report.
+    let mut clean = perfect("g-0001", Split::Test);
+    clean.truth.carried = vec![
+        carried_entry(1, None, Some(100_000)),
+        carried_entry(2, Some(100_000), None),
+    ];
+    extraction(clean.result.as_mut().unwrap()).carried = clean.truth.carried.clone();
+    let report = run(&[clean.clone()]);
+    assert!(report.gate.passed, "{:?}", report.gate.failures);
+    assert_eq!(report.carried.correct, 2);
+    assert_eq!(report.carried.errors(), 0);
+    assert!(report
+        .render_markdown()
+        .contains("- Carried balances: 100.00% (2/2) (2 correct, 0 errors, 0 silent)"));
+
+    // A misread brought-forward that breaks the chain is flagged by CarriedBalanceMismatch.
+    let mut flagged = clean.clone();
+    extraction(flagged.result.as_mut().unwrap()).carried[1]
+        .value
+        .brought_forward = Some(Money::zar(90_000));
+    let report = run(&[flagged]);
+    assert!(report.silent_critical_errors.is_empty());
+    assert_eq!(report.carried.wrong_flagged, 1);
+    assert_eq!(report.carried.correct, 1);
+
+    // A missing carried figure without a chain break is a silent critical error.
+    let mut silent = clean;
+    extraction(silent.result.as_mut().unwrap()).carried.remove(0);
+    let report = run(&[silent]);
+    assert_eq!(report.carried.missing_silent, 1);
+    assert_eq!(
+        report.silent_critical_errors,
+        [SilentError {
+            case: "g-0001".into(),
+            field: Field::Carried(1, field::CarriedPart::CarriedForward),
+            error: ErrorKind::Missing,
+        }]
+    );
+}

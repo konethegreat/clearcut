@@ -81,9 +81,9 @@ impl Run {
 fn a_perfect_run_over_the_sample_set_passes_on_every_split() {
     let run = Run::new();
     for (split, cases) in [
-        (SplitChoice::Test, 5),
-        (SplitChoice::Dev, 10),
-        (SplitChoice::All, 15),
+        (SplitChoice::Test, 6),
+        (SplitChoice::Dev, 12),
+        (SplitChoice::All, 18),
     ] {
         let report = run.score(split).unwrap();
         assert_eq!(report.cases, cases, "{split}");
@@ -105,9 +105,10 @@ fn validation_agreement_on_the_sample_set_is_perfect_for_a_faithful_run() {
 #[test]
 fn tags_come_from_the_labels() {
     let report = Run::new().score(SplitChoice::All).unwrap();
-    assert_eq!(report.tags["multi-page"].cases, 2);
+    assert_eq!(report.tags["multi-page"].cases, 5);
+    assert_eq!(report.tags["carried-balance"].cases, 3);
     assert_eq!(report.tags["credit-note"].cases, 1);
-    assert_eq!(report.tags["text-layer"].cases, 15);
+    assert_eq!(report.tags["text-layer"].cases, 18);
 }
 
 #[test]
@@ -146,7 +147,7 @@ fn a_case_with_no_result_file_counts_against_completion_without_a_note() {
     let run = Run::new();
     fs::remove_file(run.results().join("g-0011.json")).unwrap();
     let report = run.score(SplitChoice::Test).unwrap();
-    assert_eq!(report.completion, Ratio::new(4, 5));
+    assert_eq!(report.completion, Ratio::new(5, 6));
     assert!(report.result_problems.is_empty());
     assert!(!report.passed());
 }
@@ -165,7 +166,7 @@ fn results_that_cannot_be_read_or_understood_are_noted_and_count_as_missing() {
     )
     .unwrap();
     let report = run.score(SplitChoice::Test).unwrap();
-    assert_eq!(report.completion, Ratio::new(1, 5));
+    assert_eq!(report.completion, Ratio::new(2, 6));
     assert_eq!(report.result_problems.len(), 4);
     let text: Vec<String> = report.result_problems.iter().map(ToString::to_string).collect();
     assert_eq!(text[0], "g-0011: the result file cannot be read");
@@ -207,7 +208,7 @@ fn an_enormous_result_file_is_refused_unread() {
             case: "g-0011".into()
         }]
     );
-    assert_eq!(report.completion, Ratio::new(4, 5));
+    assert_eq!(report.completion, Ratio::new(5, 6));
 }
 
 #[test]
@@ -219,7 +220,7 @@ fn a_result_file_of_exactly_the_limit_is_read() {
     fs::write(&path, text).unwrap();
     let report = run.score(SplitChoice::Test).unwrap();
     assert!(report.result_problems.is_empty(), "{:?}", report.result_problems);
-    assert_eq!(report.completion, Ratio::new(5, 5));
+    assert_eq!(report.completion, Ratio::new(6, 6));
 }
 
 #[cfg(unix)]

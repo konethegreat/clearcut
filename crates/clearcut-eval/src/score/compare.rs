@@ -21,9 +21,10 @@
 //! middle, every line after it will differ: that over-reports, which is the safe
 //! direction for a scorer.
 
-use super::field::{Field, LinePart, PartyPart, TotalPart};
+use super::field::{CarriedPart, Field, LinePart, PartyPart, TotalPart};
 use clearcut_core::event::Confidence;
 use clearcut_core::extraction::{Extraction, Sourced};
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 /// How a field of the result relates to the truth.
@@ -187,6 +188,34 @@ pub fn compare(truth: &Extraction, result: Option<&Extraction>) -> Vec<Compared>
         |s| Some(&s.value.gross),
         |a, b| a == b,
     ));
+
+    // Carried-forward and brought-forward figures, matched by 1-based page number.
+    let result_carried = result.map_or(&[][..], |r| r.carried.as_slice());
+    let mut carried_pages = BTreeSet::new();
+    for entry in &truth.carried {
+        carried_pages.insert(entry.page.get());
+    }
+    for entry in result_carried {
+        carried_pages.insert(entry.page.get());
+    }
+    for page in carried_pages {
+        let t = truth.carried.iter().find(|c| c.page.get() == page);
+        let r = result_carried.iter().find(|c| c.page.get() == page);
+        add(sourced(
+            Field::Carried(page, CarriedPart::BroughtForward),
+            t,
+            r,
+            |s| s.value.brought_forward.as_ref(),
+            |a, b| a == b,
+        ));
+        add(sourced(
+            Field::Carried(page, CarriedPart::CarriedForward),
+            t,
+            r,
+            |s| s.value.carried_forward.as_ref(),
+            |a, b| a == b,
+        ));
+    }
 
     // Payment terms.
     let (t, r) = (truth.due.as_ref(), result.and_then(|r| r.due.as_ref()));

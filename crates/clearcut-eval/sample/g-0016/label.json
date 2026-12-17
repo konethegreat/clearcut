@@ -1,0 +1,139 @@
+{
+  "format": 1,
+  "case": "g-0016",
+  "document": {
+    "file": "document.pdf",
+    "sha256": "a1f9de18c1d84dac4440e526a46a24327bb77144b8e64cd746f099db46eeb99a",
+    "pages": 3
+  },
+  "tags": [
+    "text-layer",
+    "tax-invoice",
+    "vat-standard",
+    "multi-page",
+    "carried-balance"
+  ],
+  "split": "dev",
+  "provenance": {
+    "tier": "synthetic",
+    "consent_ref": null,
+    "anonymised": true,
+    "retain_until": null,
+    "labelled_by": "sample-generator",
+    "reviewed_by": null
+  },
+  "truth": {
+    "currency": "ZAR",
+    "invoice_number": {
+      "value": "CH-3001",
+      "page": 1
+    },
+    "invoice_date": {
+      "value": "2026-08-14",
+      "page": 1
+    },
+    "supplier": {
+      "value": {
+        "name": "Cederberg Hardware (Pty) Ltd",
+        "address": "19 Van Riebeeck Street, Clanwilliam, 8135",
+        "vat_number": "4999900205"
+      },
+      "page": 1
+    },
+    "recipient": {
+      "value": {
+        "name": "Sample Client (Pty) Ltd",
+        "address": "1 Example Road, Midrand, 1685",
+        "vat_number": "4999900301"
+      },
+      "page": 1
+    },
+    "lines": [
+      {
+        "page": 1,
+        "description": "Galvanised roof sheets, 3m",
+        "quantity": "20",
+        "unit_price": "245.00",
+        "line_total": "4900.00",
+        "tax": "standard"
+      },
+      {
+        "page": 1,
+        "description": "Timber purlins, 4.8m",
+        "quantity": "30",
+        "unit_price": "142.00",
+        "line_total": "4260.00",
+        "tax": "standard"
+      },
+      {
+        "page": 1,
+        "description": "Ridge capping, 2.4m",
+        "quantity": "12",
+        "unit_price": "118.00",
+        "line_total": "1416.00",
+        "tax": "standard"
+      },
+      {
+        "page": 2,
+        "description": "Roofing screws, box of 200",
+        "quantity": "8",
+        "unit_price": "195.00",
+        "line_total": "1560.00",
+        "tax": "standard"
+      },
+      {
+        "page": 2,
+        "description": "Gutter brackets, pack of 10",
+        "quantity": "15",
+        "unit_price": "84.00",
+        "line_total": "1260.00",
+        "tax": "standard"
+      },
+      {
+        "page": 2,
+        "description": "Downpipe, 3m PVC",
+        "quantity": "6",
+        "unit_price": "160.00",
+        "line_total": "960.00",
+        "tax": "standard"
+      },
+      {
+        "page": 3,
+        "description": "Silicone sealant, 300ml",
+        "quantity": "24",
+        "unit_price": "65.00",
+        "line_total": "1560.00",
+        "tax": "standard"
+      }
+    ],
+    "stated_totals": {
+      "net": "15916.00",
+      "vat": "2387.40",
+      "gross": "18303.40",
+      "page": 3
+    },
+    "carried": [
+      {
+        "page": 1,
+        "carried_forward": "10576.00"
+      },
+      {
+        "page": 2,
+        "brought_forward": "10576.00",
+        "carried_forward": "14356.00"
+      },
+      {
+        "page": 3,
+        "brought_forward": "14356.00"
+      }
+    ],
+    "due": {
+      "date": "2026-09-13",
+      "terms": "30 days",
+      "page": 3
+    }
+  },
+  "expect": {
+    "findings": []
+  }
+}

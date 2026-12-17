@@ -1,0 +1,95 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 619 >>
+stream
+BT
+/F1 10 Tf
+16 TL
+50 792 Td
+(TAX INVOICE) Tj T*
+(Cederberg Hardware \(Pty\) Ltd) Tj T*
+(19 Van Riebeeck Street, Clanwilliam, 8135) Tj T*
+(VAT No: 4999900205) Tj T*
+(Number: CH-3001) Tj T*
+(Date: 2026-08-14) Tj T*
+(Bill to: Sample Client \(Pty\) Ltd) Tj T*
+(1 Example Road, Midrand, 1685) Tj T*
+(Customer VAT No: 4999900301) Tj T*
+() Tj T*
+(Galvanised roof sheets, 3m | qty 20 | price 245.00 | total 4900.00 | VAT 15%) Tj T*
+(Timber purlins, 4.8m | qty 30 | price 142.00 | total 4260.00 | VAT 15%) Tj T*
+(Ridge capping, 2.4m | qty 12 | price 118.00 | total 1416.00 | VAT 15%) Tj T*
+(Carried forward: 10576.00) Tj T*
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 376 >>
+stream
+BT
+/F1 10 Tf
+16 TL
+50 792 Td
+(TAX INVOICE \(continued\)) Tj T*
+(Brought forward: 10576.00) Tj T*
+(Roofing screws, box of 200 | qty 8 | price 195.00 | total 1560.00 | VAT 15%) Tj T*
+(Gutter brackets, pack of 10 | qty 15 | price 84.00 | total 1260.00 | VAT 15%) Tj T*
+(Downpipe, 3m PVC | qty 6 | price 160.00 | total 960.00 | VAT 15%) Tj T*
+(Carried forward: 14356.00) Tj T*
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 313 >>
+stream
+BT
+/F1 10 Tf
+16 TL
+50 792 Td
+(TAX INVOICE \(continued\)) Tj T*
+(Brought forward: 14356.00) Tj T*
+(Silicone sealant, 300ml | qty 24 | price 65.00 | total 1560.00 | VAT 15%) Tj T*
+() Tj T*
+(Net: 15916.00) Tj T*
+(VAT: 2387.40) Tj T*
+(Total: ZAR 18303.40) Tj T*
+(Due date: 2026-09-13) Tj T*
+(Terms: 30 days) Tj T*
+ET
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000323 00000 n 
+0000000992 00000 n 
+0000001118 00000 n 
+0000001544 00000 n 
+0000001670 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+2033
+%%EOF
