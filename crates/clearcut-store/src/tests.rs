@@ -2392,3 +2392,91 @@ async fn a_document_with_the_same_created_at_is_ordered_by_its_id(pool: PgPool) 
         .unwrap()
         .is_empty());
 }
+
+#[sqlx::test]
+async fn search_events_query_plan_uses_trigram_index(pool: PgPool) {
+    let (store, tenant, doc) = setup(&pool).await;
+    store
+        .append_events(tenant, doc, &events_of(doc, 1, &[]))
+        .await
+        .unwrap();
+    // Seed enough non-matching rows so the planner chooses the GIN trigram
+    // index instead of scanning a single-page B-tree on documents/events.
+    for seed in 2_u8..=201 {
+        let other = store.add_document(tenant, &new_document(seed)).await.unwrap().id;
+        let mut ext = extraction(other);
+        ext.supplier.as_mut().unwrap().value.name = "Other (Pty) Ltd".into();
+        let events = derive_events(&ext, NonZeroU32::new(1).unwrap(), &[])
+            .unwrap()
+            .events;
+        store.append_events(tenant, other, &events).await.unwrap();
+    }
+    sqlx::query("analyze events;").execute(&pool).await.unwrap();
+    sqlx::query("analyze documents;").execute(&pool).await.unwrap();
+
+    // Explain as the table owner (matching `search_events` SECURITY DEFINER)
+    // so RLS's security barrier does not block the non-leakproof ILIKE index qual.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("set local enable_seqscan = off")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let explain = format!("explain (format text) {SEARCH_EVENTS_SQL}");
+    let plan_lines: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(explain))
+        .bind(tenant.0)
+        .bind(like_pattern("acme"))
+        .bind(50_i64)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let plan = plan_lines.join("\n");
+    assert!(
+        plan.contains("events_search_trgm"),
+        "expected search query plan to use events_search_trgm, got:\n{plan}"
+    );
+    assert!(
+        !plan.contains("Seq Scan on events"),
+        "expected no sequential scan on events, got:\n{plan}"
+    );
+}
+
+#[sqlx::test]
+async fn earlier_documents_with_invoice_number_query_plan_uses_indexes(pool: PgPool) {
+    let (store, tenant, first) = setup(&pool).await;
+    let second = store.add_document(tenant, &new_document(2)).await.unwrap().id;
+    store
+        .append_events(tenant, first, &events_of(first, 1, &[]))
+        .await
+        .unwrap();
+    sqlx::query("analyze events;").execute(&pool).await.unwrap();
+    sqlx::query("analyze documents;").execute(&pool).await.unwrap();
+
+    let mut tx = store.begin(tenant).await.unwrap();
+    sqlx::query("set local enable_seqscan = off")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let explain = format!("explain (format text) {EARLIER_DOCUMENTS_WITH_INVOICE_NUMBER_SQL}");
+    let plan_lines: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(explain))
+        .bind(tenant.0)
+        .bind(second.0)
+        .bind("INV-000001")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let plan = plan_lines.join("\n");
+    assert!(
+        plan.contains("events_invoice_number"),
+        "expected duplicate lookup query plan to use events_invoice_number, got:\n{plan}"
+    );
+    assert!(
+        !plan.contains("Seq Scan on events"),
+        "expected no sequential scan on events, got:\n{plan}"
+    );
+    assert!(
+        !plan.contains("Seq Scan on documents"),
+        "expected no sequential scan on documents, got:\n{plan}"
+    );
+}
