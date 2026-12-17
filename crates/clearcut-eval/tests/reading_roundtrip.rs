@@ -104,7 +104,23 @@ fn reading_of_page(e: &Extraction, page: u32) -> PageReading {
                 gross: format_money(t.value.gross.minor),
             })
             .unwrap_or_default(),
-        carried: Default::default(),
+        carried: e
+            .carried
+            .iter()
+            .find(|c| on_page(c.page))
+            .map(|c| ReadCarried {
+                brought_forward: c
+                    .value
+                    .brought_forward
+                    .map(|m| format_money(m.minor))
+                    .unwrap_or_default(),
+                carried_forward: c
+                    .value
+                    .carried_forward
+                    .map(|m| format_money(m.minor))
+                    .unwrap_or_default(),
+            })
+            .unwrap_or_default(),
         due: e
             .due
             .as_ref()
@@ -140,6 +156,7 @@ fn last_page(e: &Extraction) -> u32 {
         .into_iter()
         .flatten()
         .chain(e.lines.iter().map(|l| l.page))
+        .chain(e.carried.iter().map(|c| c.page))
         .map(NonZeroU32::get)
         .max()
         .unwrap_or(1)
@@ -162,6 +179,10 @@ fn merge(parts: Vec<Extraction>) -> Extraction {
         .iter_mut()
         .flat_map(|p| std::mem::take(&mut p.lines))
         .collect();
+    let carried = parts
+        .iter_mut()
+        .flat_map(|p| std::mem::take(&mut p.carried))
+        .collect();
     Extraction {
         document: parts[0].document.clone(),
         extractor: parts[0].extractor.clone(),
@@ -172,7 +193,7 @@ fn merge(parts: Vec<Extraction>) -> Extraction {
         recipient: one(parts.iter().map(|p| p.recipient.clone()).collect()),
         lines,
         stated_totals: one(parts.iter().map(|p| p.stated_totals.clone()).collect()),
-        carried: Vec::new(),
+        carried,
         due: one(parts.iter().map(|p| p.due.clone()).collect()),
         credit_note: one(parts.iter().map(|p| p.credit_note.clone()).collect()),
     }

@@ -63,7 +63,7 @@ fn checking_a_good_set_succeeds_and_shows_the_coverage() {
     let set = dir.path().join("set");
     let (code, out, err) = run_args(&["check", set.to_str().unwrap()]);
     assert_eq!(code, EXIT_OK, "{out}{err}");
-    assert!(out.contains("15 cases"), "{out}");
+    assert!(out.contains("18 cases"), "{out}");
     assert!(out.contains("no problems"), "{out}");
     assert!(err.is_empty());
 }
@@ -99,7 +99,7 @@ fn writing_the_sample_set_works_once_and_refuses_to_overwrite() {
     let target = dir.path().join("new");
     let (code, out, err) = run_args(&["sample", target.to_str().unwrap()]);
     assert_eq!(code, EXIT_OK, "{err}");
-    assert!(out.contains("15"), "{out}");
+    assert!(out.contains("18"), "{out}");
     assert!(target.join("g-0001").join("label.json").is_file());
 
     let (code, _, err) = run_args(&["sample", target.to_str().unwrap()]);
@@ -134,7 +134,7 @@ fn scoring_the_test_split_of_the_sample_passes() {
     let dir = scored_dir();
     let (code, out, err) = score_args(&dir, &[]);
     assert_eq!(code, EXIT_OK, "{out}{err}");
-    assert!(out.starts_with("# Gold-set score: test split, 5 cases"), "{out}");
+    assert!(out.starts_with("# Gold-set score: test split, 6 cases"), "{out}");
     assert!(out.contains("**Gate: PASSED**"), "{out}");
     assert!(err.is_empty());
 }
@@ -154,11 +154,11 @@ fn scoring_the_dev_split_of_the_sample_fails_on_its_two_silent_errors() {
 }
 
 #[test]
-fn scoring_everything_covers_all_fifteen_cases() {
+fn scoring_everything_covers_all_eighteen_cases() {
     let dir = scored_dir();
     let (code, out, _) = score_args(&dir, &["--split", "all"]);
     assert_eq!(code, EXIT_PROBLEMS);
-    assert!(out.starts_with("# Gold-set score: all split, 15 cases"), "{out}");
+    assert!(out.starts_with("# Gold-set score: all split, 18 cases"), "{out}");
 }
 
 #[test]
@@ -174,11 +174,11 @@ fn a_gate_file_changes_the_bar_and_the_split_flag_overrides_it() {
 
     let (code, out, _) = score_args(&dir, &["--gate", gate]);
     assert_eq!(code, EXIT_OK, "{out}");
-    assert!(out.contains("dev split, 10 cases"), "{out}");
+    assert!(out.contains("dev split, 12 cases"), "{out}");
 
     let (code, out, _) = score_args(&dir, &["--gate", gate, "--split", "test"]);
     assert_eq!(code, EXIT_OK);
-    assert!(out.contains("test split, 5 cases"), "{out}");
+    assert!(out.contains("test split, 6 cases"), "{out}");
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn the_report_can_also_be_written_as_json_but_never_over_an_existing_file() {
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(out.contains("Gate: PASSED"));
     let report: serde_json::Value = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
-    assert_eq!(report["cases"], 5);
+    assert_eq!(report["cases"], 6);
     assert_eq!(report["gate"]["passed"], true);
 
     let (code, _, err) = score_args(&dir, &["--json", json.to_str().unwrap()]);
@@ -310,7 +310,7 @@ fn sample_results_are_written_once_and_never_overwritten() {
     let target = dir.path().join("res");
     let (code, out, err) = run_args(&["sample-results", target.to_str().unwrap()]);
     assert_eq!(code, EXIT_OK, "{err}");
-    assert!(out.contains("15"), "{out}");
+    assert!(out.contains("18"), "{out}");
     assert!(target.join("g-0001.json").is_file());
     let (code, _, err) = run_args(&["sample-results", target.to_str().unwrap()]);
     assert_eq!(code, EXIT_UNUSABLE);

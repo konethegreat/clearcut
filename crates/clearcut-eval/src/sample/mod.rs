@@ -22,8 +22,8 @@ pub mod results;
 use crate::decimal::{format_money, format_quantity};
 use crate::hash::sha256_hex;
 use crate::label::{
-    Cited, CreditNoteLabel, DocumentRef, DueLabel, Expect, Label, LineLabel, PartyLabel, Provenance, Split,
-    Tier, TotalsLabel, Truth, FORMAT,
+    CarriedLabel, Cited, CreditNoteLabel, DocumentRef, DueLabel, Expect, Label, LineLabel, PartyLabel,
+    Provenance, Split, Tier, TotalsLabel, Truth, FORMAT,
 };
 use clearcut_core::{Currency, Invoice, LineItem, Money, TaxCategory};
 use pdf::{simple_pdf, LINES_PER_PAGE};
@@ -152,6 +152,21 @@ const KALAHARI: Org = Org {
     address: "8 Station Road, Upington, 8801",
     vat: Some("4999900204"),
 };
+const CEDERBERG: Org = Org {
+    name: "Cederberg Hardware (Pty) Ltd",
+    address: "19 Van Riebeeck Street, Clanwilliam, 8135",
+    vat: Some("4999900205"),
+};
+const VAAL: Org = Org {
+    name: "Vaal Industrial Supplies CC",
+    address: "44Voortrekker Street, Vereeniging, 1939",
+    vat: Some("4999900206"),
+};
+const MPUMALANGA: Org = Org {
+    name: "Mpumalanga Timber (Pty) Ltd",
+    address: "71 Henshall Street, Mbombela, 1200",
+    vat: Some("4999900207"),
+};
 const CLIENT: Org = Org {
     name: "Sample Client (Pty) Ltd",
     address: "1 Example Road, Midrand, 1685",
@@ -187,6 +202,12 @@ enum Tweak {
         line: usize,
         by: i64,
     },
+    /// The brought-forward figure on `after_page + 1` differs from page `after_page`'s
+    /// carried-forward figure by `by`.
+    CarriedMismatch {
+        after_page: usize,
+        by: i64,
+    },
 }
 
 struct Spec {
@@ -203,6 +224,7 @@ struct Spec {
     currency: Currency,
     rows: Vec<Row>,
     per_page: usize,
+    emit_carried: bool,
     /// Days after the invoice date the payment falls due, and the printed terms.
     /// Negative days plant a due date before the invoice date.
     due: Option<(i64, &'static str)>,
@@ -236,6 +258,7 @@ fn spec(
         currency: Currency::Zar,
         rows,
         per_page: 30,
+        emit_carried: false,
         due: None,
         credit_note_for: None,
         tweak: Tweak::None,
@@ -489,6 +512,98 @@ fn specs() -> Vec<Spec> {
     s.tags = &["text-layer", "tax-invoice", "vat-standard", "rounding"];
     out.push(s);
 
+    // g-0016 (Dev): 3-page invoice with matching carried-forward and brought-forward figures.
+    let mut s = spec(
+        "g-0016",
+        Dev,
+        &CEDERBERG,
+        "CH-3001",
+        day(2026, 8, 14),
+        vec![
+            row("Galvanised roof sheets, 3m", 20, 24_500, Standard),
+            row("Timber purlins, 4.8m", 30, 14_200, Standard),
+            row("Ridge capping, 2.4m", 12, 11_800, Standard),
+            row("Roofing screws, box of 200", 8, 19_500, Standard),
+            row("Gutter brackets, pack of 10", 15, 8_400, Standard),
+            row("Downpipe, 3m PVC", 6, 16_000, Standard),
+            row("Silicone sealant, 300ml", 24, 6_500, Standard),
+        ],
+    );
+    s.recipient = Some(&CLIENT);
+    s.per_page = 3;
+    s.emit_carried = true;
+    s.due = Some((30, "30 days"));
+    s.tags = &[
+        "text-layer",
+        "tax-invoice",
+        "vat-standard",
+        "multi-page",
+        "carried-balance",
+    ];
+    out.push(s);
+
+    // g-0017 (Dev): 2-page invoice with a planted mismatch between page 1 carried-forward and page 2 brought-forward.
+    let mut s = spec(
+        "g-0017",
+        Dev,
+        &VAAL,
+        "VI-4012",
+        day(2026, 8, 21),
+        vec![
+            row("Hydraulic hose, 2m", 5, 32_000, Standard),
+            row("Pressure gauge, 0-250 bar", 4, 48_000, Standard),
+            row("Coupling kit, brass", 10, 15_000, Standard),
+            row("Safety valve, 1 inch", 2, 65_000, Standard),
+            row("Filter cartridge", 6, 22_000, Standard),
+        ],
+    );
+    s.recipient = Some(&CLIENT);
+    s.per_page = 3;
+    s.emit_carried = true;
+    s.tweak = Tweak::CarriedMismatch {
+        after_page: 1,
+        by: -10_000,
+    };
+    s.due = Some((30, "30 days"));
+    s.tags = &[
+        "text-layer",
+        "tax-invoice",
+        "vat-standard",
+        "multi-page",
+        "carried-balance",
+        "wrong-totals",
+    ];
+    s.expect = &["balance_mismatch:1"];
+    out.push(s);
+
+    // g-0018 (Test): 2-page invoice with matching carried-forward and brought-forward figures.
+    let mut s = spec(
+        "g-0018",
+        Test,
+        &MPUMALANGA,
+        "MT-8820",
+        day(2026, 9, 2),
+        vec![
+            row("Pine structural timber, 38x114", 40, 12_500, Standard),
+            row("Shutterply board, 18mm", 18, 49_000, Standard),
+            row("Treated poles, 2.4m", 25, 19_800, Standard),
+            row("Wood preservative, 5L", 6, 34_000, Standard),
+            row("Delivery, flatbed", 1, 85_000, Standard),
+        ],
+    );
+    s.recipient = Some(&CLIENT);
+    s.per_page = 3;
+    s.emit_carried = true;
+    s.due = Some((30, "30 days"));
+    s.tags = &[
+        "text-layer",
+        "tax-invoice",
+        "vat-standard",
+        "multi-page",
+        "carried-balance",
+    ];
+    out.push(s);
+
     out
 }
 
@@ -547,6 +662,7 @@ fn build(spec: &Spec) -> SampleCase {
             totals.gross = money(totals.gross.minor + by);
         }
         Tweak::LineTotalTooHigh { line, by } => line_totals[line - 1] += by,
+        Tweak::CarriedMismatch { .. } => {}
     }
 
     // Layout: header and the first lines on page 1, the rest on later pages,
@@ -587,6 +703,46 @@ fn build(spec: &Spec) -> SampleCase {
             format_money(line_totals[index]),
             tax_text(r.tax)
         ));
+    }
+    let mut carried_labels = Vec::new();
+    if spec.emit_carried && page_count > 1 {
+        let mut page_subtotals = vec![0i64; page_count];
+        for (index, total) in line_totals.iter().enumerate() {
+            page_subtotals[line_page(index) - 1] += total;
+        }
+        let mut running = 0i64;
+        let mut prev_cf = 0i64;
+        for (page_idx, subtotal) in page_subtotals.iter().enumerate() {
+            let brought_forward = if page_idx > 0 {
+                let mut bf = prev_cf;
+                if let Tweak::CarriedMismatch { after_page, by } = spec.tweak {
+                    if after_page == page_idx {
+                        bf += by;
+                    }
+                }
+                let insert_at = pages[page_idx]
+                    .iter()
+                    .position(|line| line.ends_with("(continued)"))
+                    .map_or(0, |pos| pos + 1);
+                pages[page_idx].insert(insert_at, format!("Brought forward: {}", format_money(bf)));
+                Some(format_money(bf))
+            } else {
+                None
+            };
+            running += subtotal;
+            let carried_forward = if page_idx + 1 < page_count {
+                pages[page_idx].push(format!("Carried forward: {}", format_money(running)));
+                prev_cf = running;
+                Some(format_money(running))
+            } else {
+                None
+            };
+            carried_labels.push(CarriedLabel {
+                page: page_number(page_idx + 1),
+                brought_forward,
+                carried_forward,
+            });
+        }
     }
     let last = &mut pages[page_count - 1];
     last.push(String::new());
@@ -660,6 +816,7 @@ fn build(spec: &Spec) -> SampleCase {
             gross: format_money(totals.gross.minor),
             page: last_page,
         }),
+        carried: carried_labels,
         due: due.map(|(date, terms)| DueLabel {
             date,
             terms: Some(terms.to_string()),

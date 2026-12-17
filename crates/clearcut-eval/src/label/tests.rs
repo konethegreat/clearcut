@@ -641,6 +641,7 @@ fn expected_findings_must_be_well_formed_keys() {
         "totals_mismatch:net",
         "totals_mismatch:vat",
         "totals_mismatch:gross",
+        "balance_mismatch:1",
         "compliance:supplier_address",
     ];
     assert!(problems_of(&with("/expect/findings", json!(good))).is_empty());
@@ -666,4 +667,50 @@ fn expected_findings_must_be_well_formed_keys() {
             "{bad:?}"
         );
     }
+}
+
+#[test]
+fn carried_figures_convert_to_extraction_and_check_pages() {
+    let mut value = base();
+    value["truth"]["carried"] = json!([
+        { "page": 1, "carried_forward": "5000.00" },
+        { "page": 2, "brought_forward": "5000.00", "carried_forward": "9500.00" }
+    ]);
+    let label = label_of(&value);
+    assert!(label.problems().is_empty(), "{:?}", label.problems());
+    let extraction = label.truth.to_extraction(&label.case, "KT").unwrap();
+    assert_eq!(extraction.carried.len(), 2);
+    assert_eq!(extraction.carried[0].page.get(), 1);
+    assert_eq!(extraction.carried[0].value.brought_forward, None);
+    assert_eq!(
+        extraction.carried[0].value.carried_forward,
+        Some(Money::zar(500_000))
+    );
+    assert_eq!(extraction.carried[1].page.get(), 2);
+    assert_eq!(
+        extraction.carried[1].value.brought_forward,
+        Some(Money::zar(500_000))
+    );
+    assert_eq!(
+        extraction.carried[1].value.carried_forward,
+        Some(Money::zar(950_000))
+    );
+
+    value["truth"]["carried"] = json!([{ "page": 3, "brought_forward": "100.00" }]);
+    assert_eq!(
+        problems_of(&value),
+        [LabelProblem::PageOutsideDocument {
+            field: "carried[0]".into(),
+            page: 3
+        }]
+    );
+
+    value["truth"]["carried"] = json!([{ "page": 1 }]);
+    let empty_err = label_of(&value).truth.to_extraction("g-0001", "KT").unwrap_err();
+    assert_eq!(empty_err.field, "carried[0]");
+    assert_eq!(empty_err.kind, TruthErrorKind::Empty);
+
+    value["truth"]["carried"] = json!([{ "page": 1, "carried_forward": "bad" }]);
+    let bad_err = label_of(&value).truth.to_extraction("g-0001", "KT").unwrap_err();
+    assert_eq!(bad_err.field, "carried[0].carried_forward");
 }

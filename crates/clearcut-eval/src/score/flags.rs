@@ -13,7 +13,7 @@
 //!   either, and a reviewer must look at both;
 //! - an SA tax-invoice field rule flags the field it names.
 
-use super::field::{Field, LinePart, PartyPart, TotalPart};
+use super::field::{CarriedPart, Field, LinePart, PartyPart, TotalPart};
 use clearcut_core::extraction::Finding;
 
 /// Whether `finding` is about `field`.
@@ -28,8 +28,10 @@ pub fn is_about(finding: &Finding, field: Field) -> bool {
             field == Field::Total(TotalPart::from(*total)) || field.is_line_amount()
         }
         Finding::TotalsOutOfRange => matches!(field, Field::Total(_)) || field.is_line_amount(),
-        // A carried figure is not a field a label records yet (ADR-0022), so it flags nothing.
-        Finding::CarriedBalanceMismatch { .. } => false,
+        Finding::CarriedBalanceMismatch { after_page, .. } => {
+            field == Field::Carried(*after_page, CarriedPart::CarriedForward)
+                || field == Field::Carried(after_page.saturating_add(1), CarriedPart::BroughtForward)
+        }
         Finding::DueBeforeIssue => matches!(field, Field::InvoiceDate | Field::DueDate),
         Finding::Compliance(issue) => match issue.field {
             "supplier_name" => field == Field::Supplier(PartyPart::Name),
@@ -170,6 +172,32 @@ mod tests {
         }
         assert!(about(finding.clone(), line(2, LinePart::LineTotal)));
         assert!(!about(finding, line(2, LinePart::Description)));
+    }
+
+    #[test]
+    fn carried_balance_mismatch_flags_the_two_adjacent_carried_figures() {
+        let finding = Finding::CarriedBalanceMismatch {
+            after_page: 2,
+            carried_forward: AMOUNT,
+            brought_forward: Money::zar(2),
+        };
+        assert!(about(
+            finding.clone(),
+            Field::Carried(2, CarriedPart::CarriedForward)
+        ));
+        assert!(about(
+            finding.clone(),
+            Field::Carried(3, CarriedPart::BroughtForward)
+        ));
+        assert!(!about(
+            finding.clone(),
+            Field::Carried(2, CarriedPart::BroughtForward)
+        ));
+        assert!(!about(
+            finding.clone(),
+            Field::Carried(3, CarriedPart::CarriedForward)
+        ));
+        assert!(!about(finding, Field::Total(TotalPart::Gross)));
     }
 
     #[test]

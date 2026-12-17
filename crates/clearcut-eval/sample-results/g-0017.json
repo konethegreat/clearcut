@@ -1,0 +1,184 @@
+{
+  "case": "g-0017",
+  "disposition": "done",
+  "extraction": {
+    "document": "g-0017",
+    "extractor": {
+      "type": "model",
+      "name": "sample-model",
+      "prompt_version": "p0"
+    },
+    "currency": "ZAR",
+    "invoice_number": {
+      "value": "VI-4012",
+      "page": 1,
+      "confidence": 950
+    },
+    "invoice_date": {
+      "value": "2026-08-21",
+      "page": 1,
+      "confidence": 950
+    },
+    "supplier": {
+      "value": {
+        "name": "Vaal Industrial Supplies CC",
+        "address": "44Voortrekker Street, Vereeniging, 1939",
+        "vat_number": "4999900206"
+      },
+      "page": 1,
+      "confidence": 950
+    },
+    "recipient": {
+      "value": {
+        "name": "Sample Client (Pty) Ltd",
+        "address": "1 Example Road, Midrand, 1685",
+        "vat_number": "4999900301"
+      },
+      "page": 1,
+      "confidence": 950
+    },
+    "lines": [
+      {
+        "value": {
+          "description": "Hydraulic hose, 2m",
+          "quantity_milli": 5000,
+          "unit_price": {
+            "minor": 32000,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 160000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Pressure gauge, 0-250 bar",
+          "quantity_milli": 4000,
+          "unit_price": {
+            "minor": 48000,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 192000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Coupling kit, brass",
+          "quantity_milli": 10000,
+          "unit_price": {
+            "minor": 15000,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 150000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Safety valve, 1 inch",
+          "quantity_milli": 2000,
+          "unit_price": {
+            "minor": 65000,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 130000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 2,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Filter cartridge",
+          "quantity_milli": 6000,
+          "unit_price": {
+            "minor": 22000,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 132000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 2,
+        "confidence": 950
+      }
+    ],
+    "stated_totals": {
+      "value": {
+        "net": {
+          "minor": 764000,
+          "currency": "ZAR"
+        },
+        "vat": {
+          "minor": 114600,
+          "currency": "ZAR"
+        },
+        "gross": {
+          "minor": 878600,
+          "currency": "ZAR"
+        }
+      },
+      "page": 2,
+      "confidence": 950
+    },
+    "carried": [
+      {
+        "value": {
+          "carried_forward": {
+            "minor": 502000,
+            "currency": "ZAR"
+          }
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "brought_forward": {
+            "minor": 492000,
+            "currency": "ZAR"
+          }
+        },
+        "page": 2,
+        "confidence": 950
+      }
+    ],
+    "due": {
+      "value": {
+        "due": "2026-09-20",
+        "terms": "30 days"
+      },
+      "page": 2,
+      "confidence": 950
+    }
+  },
+  "model": {
+    "name": "sample-model",
+    "prompt_version": "p0"
+  },
+  "usage": {
+    "input_tokens": 1200,
+    "output_tokens": 300
+  }
+}

@@ -54,6 +54,7 @@ begin with `-` (`"-115.00"`). The tool refuses anything ambiguous (`1,500`, `1.0
 | `recipient` | the same, for the person billed (leave the whole thing out if there is none) |
 | `lines` | one entry per line item, in order: `page`, `description`, `quantity`, `unit_price` (**excluding VAT**), `line_total` (excluding VAT, **as printed**), `tax` |
 | `stated_totals` | `{ "net", "vat", "gross", "page" }`: the totals **as printed** (not recomputed) |
+| `carried` | list of `{ "page", "brought_forward", "carried_forward" }`: page-continuation figures **as printed** (omit whichever figure is not printed on that page) |
 | `due` | `{ "date", "terms", "page" }`: the due date and, if printed, the terms |
 | `credit_note` | for a credit note only: `{ "original_invoice_number", "amount", "page" }` |
 

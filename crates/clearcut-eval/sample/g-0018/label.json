@@ -1,0 +1,118 @@
+{
+  "format": 1,
+  "case": "g-0018",
+  "document": {
+    "file": "document.pdf",
+    "sha256": "57970320d80cf65c83a83af9625c763a9f04e1b8fd51183d620fb045897472cd",
+    "pages": 2
+  },
+  "tags": [
+    "text-layer",
+    "tax-invoice",
+    "vat-standard",
+    "multi-page",
+    "carried-balance"
+  ],
+  "split": "test",
+  "provenance": {
+    "tier": "synthetic",
+    "consent_ref": null,
+    "anonymised": true,
+    "retain_until": null,
+    "labelled_by": "sample-generator",
+    "reviewed_by": null
+  },
+  "truth": {
+    "currency": "ZAR",
+    "invoice_number": {
+      "value": "MT-8820",
+      "page": 1
+    },
+    "invoice_date": {
+      "value": "2026-09-02",
+      "page": 1
+    },
+    "supplier": {
+      "value": {
+        "name": "Mpumalanga Timber (Pty) Ltd",
+        "address": "71 Henshall Street, Mbombela, 1200",
+        "vat_number": "4999900207"
+      },
+      "page": 1
+    },
+    "recipient": {
+      "value": {
+        "name": "Sample Client (Pty) Ltd",
+        "address": "1 Example Road, Midrand, 1685",
+        "vat_number": "4999900301"
+      },
+      "page": 1
+    },
+    "lines": [
+      {
+        "page": 1,
+        "description": "Pine structural timber, 38x114",
+        "quantity": "40",
+        "unit_price": "125.00",
+        "line_total": "5000.00",
+        "tax": "standard"
+      },
+      {
+        "page": 1,
+        "description": "Shutterply board, 18mm",
+        "quantity": "18",
+        "unit_price": "490.00",
+        "line_total": "8820.00",
+        "tax": "standard"
+      },
+      {
+        "page": 1,
+        "description": "Treated poles, 2.4m",
+        "quantity": "25",
+        "unit_price": "198.00",
+        "line_total": "4950.00",
+        "tax": "standard"
+      },
+      {
+        "page": 2,
+        "description": "Wood preservative, 5L",
+        "quantity": "6",
+        "unit_price": "340.00",
+        "line_total": "2040.00",
+        "tax": "standard"
+      },
+      {
+        "page": 2,
+        "description": "Delivery, flatbed",
+        "quantity": "1",
+        "unit_price": "850.00",
+        "line_total": "850.00",
+        "tax": "standard"
+      }
+    ],
+    "stated_totals": {
+      "net": "21660.00",
+      "vat": "3249.00",
+      "gross": "24909.00",
+      "page": 2
+    },
+    "carried": [
+      {
+        "page": 1,
+        "carried_forward": "18770.00"
+      },
+      {
+        "page": 2,
+        "brought_forward": "18770.00"
+      }
+    ],
+    "due": {
+      "date": "2026-10-02",
+      "terms": "30 days",
+      "page": 2
+    }
+  },
+  "expect": {
+    "findings": []
+  }
+}
