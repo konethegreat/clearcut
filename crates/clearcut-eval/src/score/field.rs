@@ -39,6 +39,13 @@ pub enum TotalPart {
     Gross,
 }
 
+/// Which carried-balance figure on a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CarriedPart {
+    BroughtForward,
+    CarriedForward,
+}
+
 impl From<TotalField> for TotalPart {
     fn from(field: TotalField) -> Self {
         match field {
@@ -60,6 +67,8 @@ pub enum Field {
     /// A line (0-based) and which part of it.
     Line(usize, LinePart),
     Total(TotalPart),
+    /// A page's carried-balance figure (1-based page number).
+    Carried(u32, CarriedPart),
     DueDate,
     DueTerms,
     CreditNoteOriginal,
@@ -73,6 +82,7 @@ impl Field {
             | Field::InvoiceNumber
             | Field::InvoiceDate
             | Field::Total(_)
+            | Field::Carried(..)
             | Field::CreditNoteAmount => true,
             Field::Supplier(part) => matches!(part, PartyPart::Name | PartyPart::VatNumber),
             Field::Line(_, part) => matches!(
@@ -114,6 +124,15 @@ impl fmt::Display for LinePart {
     }
 }
 
+impl fmt::Display for CarriedPart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            CarriedPart::BroughtForward => "brought_forward",
+            CarriedPart::CarriedForward => "carried_forward",
+        })
+    }
+}
+
 impl fmt::Display for Field {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -126,6 +145,7 @@ impl fmt::Display for Field {
             Field::Total(TotalPart::Net) => f.write_str("totals.net"),
             Field::Total(TotalPart::Vat) => f.write_str("totals.vat"),
             Field::Total(TotalPart::Gross) => f.write_str("totals.gross"),
+            Field::Carried(page, part) => write!(f, "carried[{page}].{part}"),
             Field::DueDate => f.write_str("due.date"),
             Field::DueTerms => f.write_str("due.terms"),
             Field::CreditNoteOriginal => f.write_str("credit_note.original_invoice_number"),
@@ -158,6 +178,8 @@ mod tests {
             Field::Line(3, LinePart::Quantity),
             Field::Line(0, LinePart::UnitPrice),
             Field::Line(7, LinePart::LineTotal),
+            Field::Carried(1, CarriedPart::CarriedForward),
+            Field::Carried(2, CarriedPart::BroughtForward),
             Field::CreditNoteAmount,
         ];
         let non_critical = [
@@ -197,6 +219,14 @@ mod tests {
             (Field::Total(TotalPart::Net), "totals.net"),
             (Field::Total(TotalPart::Vat), "totals.vat"),
             (Field::Total(TotalPart::Gross), "totals.gross"),
+            (
+                Field::Carried(1, CarriedPart::CarriedForward),
+                "carried[1].carried_forward",
+            ),
+            (
+                Field::Carried(2, CarriedPart::BroughtForward),
+                "carried[2].brought_forward",
+            ),
             (Field::DueDate, "due.date"),
             (Field::DueTerms, "due.terms"),
             (Field::CreditNoteOriginal, "credit_note.original_invoice_number"),

@@ -1,0 +1,232 @@
+{
+  "case": "g-0016",
+  "disposition": "done",
+  "extraction": {
+    "document": "g-0016",
+    "extractor": {
+      "type": "model",
+      "name": "sample-model",
+      "prompt_version": "p0"
+    },
+    "currency": "ZAR",
+    "invoice_number": {
+      "value": "CH-3001",
+      "page": 1,
+      "confidence": 950
+    },
+    "invoice_date": {
+      "value": "2026-08-14",
+      "page": 1,
+      "confidence": 950
+    },
+    "supplier": {
+      "value": {
+        "name": "Cederberg Hardware (Pty) Ltd",
+        "address": "19 Van Riebeeck Street, Clanwilliam, 8135",
+        "vat_number": "4999900205"
+      },
+      "page": 1,
+      "confidence": 950
+    },
+    "recipient": {
+      "value": {
+        "name": "Sample Client (Pty) Ltd",
+        "address": "1 Example Road, Midrand, 1685",
+        "vat_number": "4999900301"
+      },
+      "page": 1,
+      "confidence": 950
+    },
+    "lines": [
+      {
+        "value": {
+          "description": "Galvanised roof sheets, 3m",
+          "quantity_milli": 20000,
+          "unit_price": {
+            "minor": 24500,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 490000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Timber purlins, 4.8m",
+          "quantity_milli": 30000,
+          "unit_price": {
+            "minor": 14200,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 426000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Ridge capping, 2.4m",
+          "quantity_milli": 12000,
+          "unit_price": {
+            "minor": 11800,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 141600,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Roofing screws, box of 200",
+          "quantity_milli": 8000,
+          "unit_price": {
+            "minor": 19500,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 156000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 2,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Gutter brackets, pack of 10",
+          "quantity_milli": 15000,
+          "unit_price": {
+            "minor": 8400,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 126000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 2,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Downpipe, 3m PVC",
+          "quantity_milli": 6000,
+          "unit_price": {
+            "minor": 16000,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 96000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 2,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Silicone sealant, 300ml",
+          "quantity_milli": 24000,
+          "unit_price": {
+            "minor": 6500,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 156000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 3,
+        "confidence": 950
+      }
+    ],
+    "stated_totals": {
+      "value": {
+        "net": {
+          "minor": 1591600,
+          "currency": "ZAR"
+        },
+        "vat": {
+          "minor": 238740,
+          "currency": "ZAR"
+        },
+        "gross": {
+          "minor": 1830340,
+          "currency": "ZAR"
+        }
+      },
+      "page": 3,
+      "confidence": 950
+    },
+    "carried": [
+      {
+        "value": {
+          "carried_forward": {
+            "minor": 1057600,
+            "currency": "ZAR"
+          }
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "brought_forward": {
+            "minor": 1057600,
+            "currency": "ZAR"
+          },
+          "carried_forward": {
+            "minor": 1435600,
+            "currency": "ZAR"
+          }
+        },
+        "page": 2,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "brought_forward": {
+            "minor": 1435600,
+            "currency": "ZAR"
+          }
+        },
+        "page": 3,
+        "confidence": 950
+      }
+    ],
+    "due": {
+      "value": {
+        "due": "2026-09-13",
+        "terms": "30 days"
+      },
+      "page": 3,
+      "confidence": 950
+    }
+  },
+  "model": {
+    "name": "sample-model",
+    "prompt_version": "p0"
+  },
+  "usage": {
+    "input_tokens": 1200,
+    "output_tokens": 300
+  }
+}

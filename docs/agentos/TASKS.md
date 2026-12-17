@@ -24,7 +24,7 @@ Work through phases in order, one small reviewed pull request per task. Follow `
 - [x] Store model version, prompt version, and raw output reference per reading in `clearcut-store` for audit reproducibility (`P3-09`).
 - [x] Define and implement the citation-to-bounding-box contract (`P3-08`) and wire side-by-side page image + event citation highlighting into the web review UI (`P5-01`, `P5-02`).
 - [ ] Add Postgres indexing for `GET /v1/search` and `clearcut_core::duplicate` invoice-number lookups (`docs/LAUNCH.md` section 5) with query-plan verification tests.
-- [ ] Run an evaluation experiment extending `clearcut-eval` (`clearcut-gold`) to score carried-forward and brought-forward figures on synthetic multi-page fixtures (`docs/LAUNCH.md` section 5).
+- [x] Run an evaluation experiment extending `clearcut-eval` (`clearcut-gold`) to score carried-forward and brought-forward figures on synthetic multi-page fixtures (`docs/LAUNCH.md` section 5).
 
 ## Phase 5: Storage Backends, Deployment Automation, and Security Review
 - [ ] Implement the S3/MinIO `ObjectStore` backend in `crates/clearcut-objects` (`P1-02`) and add a MinIO service test in `docker-compose.yml` / CI.

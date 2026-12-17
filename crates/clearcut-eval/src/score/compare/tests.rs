@@ -424,6 +424,58 @@ fn a_credit_note_reference_is_compared() {
 }
 
 #[test]
+fn carried_figures_are_compared_by_page_number() {
+    let mut value = base();
+    value["truth"]["carried"] = serde_json::json!([
+        { "page": 1, "carried_forward": "5000.00" },
+        { "page": 2, "brought_forward": "5000.00" }
+    ]);
+    let label = Label::parse(value.to_string().as_bytes()).unwrap();
+    let truth = label.truth.to_extraction(&label.case, "KT").unwrap();
+
+    let compared = compare(&truth, Some(&truth.clone()));
+    assert_eq!(
+        verdict_of(&compared, "carried[1].carried_forward"),
+        Verdict::Correct
+    );
+    assert_eq!(
+        verdict_of(&compared, "carried[2].brought_forward"),
+        Verdict::Correct
+    );
+
+    // If page 1 is missing from result.carried, page 2 still aligns by page number.
+    let mut result = truth.clone();
+    result.carried.remove(0);
+    let compared = compare(&truth, Some(&result));
+    assert_eq!(
+        verdict_of(&compared, "carried[1].carried_forward"),
+        Verdict::Missing
+    );
+    assert_eq!(
+        verdict_of(&compared, "carried[2].brought_forward"),
+        Verdict::Correct
+    );
+
+    // A wrong brought-forward and a spurious carried-forward on page 2 are caught separately.
+    let mut result = truth.clone();
+    result.carried[1].value.brought_forward = Some(Money::zar(499_900));
+    result.carried[1].value.carried_forward = Some(Money::zar(600_000));
+    let compared = compare(&truth, Some(&result));
+    assert_eq!(
+        verdict_of(&compared, "carried[1].carried_forward"),
+        Verdict::Correct
+    );
+    assert_eq!(
+        verdict_of(&compared, "carried[2].brought_forward"),
+        Verdict::Wrong
+    );
+    assert_eq!(
+        verdict_of(&compared, "carried[2].carried_forward"),
+        Verdict::Spurious
+    );
+}
+
+#[test]
 fn comparing_never_mentions_values_in_what_it_returns() {
     // Compared holds a field, a verdict, a confidence and a page flag, nothing else.
     let mut result = perfect();

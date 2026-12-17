@@ -58,6 +58,7 @@ pub struct CaseInput {
 pub fn score(cases: &[CaseInput], gate: &Gate, problems: Vec<ResultProblem>) -> Report {
     let mut critical = Tally::default();
     let mut non_critical = Tally::default();
+    let mut carried = Tally::default();
     let mut silent_errors = Vec::new();
     let mut tags: BTreeMap<String, TagScore> = BTreeMap::new();
     let mut validation = ValidationAgreement::default();
@@ -91,6 +92,9 @@ pub fn score(cases: &[CaseInput], gate: &Gate, problems: Vec<ResultProblem>) -> 
             }
             if compared.field.is_critical() {
                 case_critical.add(outcome);
+                if matches!(compared.field, Field::Carried(..)) {
+                    carried.add(outcome);
+                }
                 if outcome.is_silent_error() {
                     case_silent += 1;
                     silent_errors.push(SilentError {
@@ -154,6 +158,7 @@ pub fn score(cases: &[CaseInput], gate: &Gate, problems: Vec<ResultProblem>) -> 
         silent_critical_errors: silent_errors,
         critical,
         non_critical,
+        carried,
         review_rate: Ratio::new(in_review, completed),
         validation,
         citation,

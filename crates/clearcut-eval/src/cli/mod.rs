@@ -110,7 +110,7 @@ fn sample(folder: &Path, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         Ok(()) => {
             let _ = writeln!(
                 out,
-                "Wrote the synthetic sample set (15 cases). Check it with: clearcut-gold check <folder>"
+                "Wrote the synthetic sample set (18 cases). Check it with: clearcut-gold check <folder>"
             );
             EXIT_OK
         }
@@ -126,7 +126,7 @@ fn sample_results(folder: &Path, out: &mut dyn Write, err: &mut dyn Write) -> u8
         Ok(()) => {
             let _ = writeln!(
                 out,
-                "Wrote sample results for 15 cases. Score them with: clearcut-gold score <gold folder> <folder>"
+                "Wrote sample results for 18 cases. Score them with: clearcut-gold score <gold folder> <folder>"
             );
             EXIT_OK
         }

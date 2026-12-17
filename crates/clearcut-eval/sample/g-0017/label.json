@@ -1,0 +1,121 @@
+{
+  "format": 1,
+  "case": "g-0017",
+  "document": {
+    "file": "document.pdf",
+    "sha256": "e2b64b426369aee8d8c2d7230da2d50faa64cfa5bb5b4f99b3bfb01b5a22e8d5",
+    "pages": 2
+  },
+  "tags": [
+    "text-layer",
+    "tax-invoice",
+    "vat-standard",
+    "multi-page",
+    "carried-balance",
+    "wrong-totals"
+  ],
+  "split": "dev",
+  "provenance": {
+    "tier": "synthetic",
+    "consent_ref": null,
+    "anonymised": true,
+    "retain_until": null,
+    "labelled_by": "sample-generator",
+    "reviewed_by": null
+  },
+  "truth": {
+    "currency": "ZAR",
+    "invoice_number": {
+      "value": "VI-4012",
+      "page": 1
+    },
+    "invoice_date": {
+      "value": "2026-08-21",
+      "page": 1
+    },
+    "supplier": {
+      "value": {
+        "name": "Vaal Industrial Supplies CC",
+        "address": "44Voortrekker Street, Vereeniging, 1939",
+        "vat_number": "4999900206"
+      },
+      "page": 1
+    },
+    "recipient": {
+      "value": {
+        "name": "Sample Client (Pty) Ltd",
+        "address": "1 Example Road, Midrand, 1685",
+        "vat_number": "4999900301"
+      },
+      "page": 1
+    },
+    "lines": [
+      {
+        "page": 1,
+        "description": "Hydraulic hose, 2m",
+        "quantity": "5",
+        "unit_price": "320.00",
+        "line_total": "1600.00",
+        "tax": "standard"
+      },
+      {
+        "page": 1,
+        "description": "Pressure gauge, 0-250 bar",
+        "quantity": "4",
+        "unit_price": "480.00",
+        "line_total": "1920.00",
+        "tax": "standard"
+      },
+      {
+        "page": 1,
+        "description": "Coupling kit, brass",
+        "quantity": "10",
+        "unit_price": "150.00",
+        "line_total": "1500.00",
+        "tax": "standard"
+      },
+      {
+        "page": 2,
+        "description": "Safety valve, 1 inch",
+        "quantity": "2",
+        "unit_price": "650.00",
+        "line_total": "1300.00",
+        "tax": "standard"
+      },
+      {
+        "page": 2,
+        "description": "Filter cartridge",
+        "quantity": "6",
+        "unit_price": "220.00",
+        "line_total": "1320.00",
+        "tax": "standard"
+      }
+    ],
+    "stated_totals": {
+      "net": "7640.00",
+      "vat": "1146.00",
+      "gross": "8786.00",
+      "page": 2
+    },
+    "carried": [
+      {
+        "page": 1,
+        "carried_forward": "5020.00"
+      },
+      {
+        "page": 2,
+        "brought_forward": "4920.00"
+      }
+    ],
+    "due": {
+      "date": "2026-09-20",
+      "terms": "30 days",
+      "page": 2
+    }
+  },
+  "expect": {
+    "findings": [
+      "balance_mismatch:1"
+    ]
+  }
+}

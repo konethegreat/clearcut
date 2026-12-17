@@ -1,0 +1,184 @@
+{
+  "case": "g-0018",
+  "disposition": "done",
+  "extraction": {
+    "document": "g-0018",
+    "extractor": {
+      "type": "model",
+      "name": "sample-model",
+      "prompt_version": "p0"
+    },
+    "currency": "ZAR",
+    "invoice_number": {
+      "value": "MT-8820",
+      "page": 1,
+      "confidence": 950
+    },
+    "invoice_date": {
+      "value": "2026-09-02",
+      "page": 1,
+      "confidence": 950
+    },
+    "supplier": {
+      "value": {
+        "name": "Mpumalanga Timber (Pty) Ltd",
+        "address": "71 Henshall Street, Mbombela, 1200",
+        "vat_number": "4999900207"
+      },
+      "page": 1,
+      "confidence": 950
+    },
+    "recipient": {
+      "value": {
+        "name": "Sample Client (Pty) Ltd",
+        "address": "1 Example Road, Midrand, 1685",
+        "vat_number": "4999900301"
+      },
+      "page": 1,
+      "confidence": 950
+    },
+    "lines": [
+      {
+        "value": {
+          "description": "Pine structural timber, 38x114",
+          "quantity_milli": 40000,
+          "unit_price": {
+            "minor": 12500,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 500000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Shutterply board, 18mm",
+          "quantity_milli": 18000,
+          "unit_price": {
+            "minor": 49000,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 882000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Treated poles, 2.4m",
+          "quantity_milli": 25000,
+          "unit_price": {
+            "minor": 19800,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 495000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Wood preservative, 5L",
+          "quantity_milli": 6000,
+          "unit_price": {
+            "minor": 34000,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 204000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 2,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "description": "Delivery, flatbed",
+          "quantity_milli": 1000,
+          "unit_price": {
+            "minor": 85000,
+            "currency": "ZAR"
+          },
+          "line_total": {
+            "minor": 85000,
+            "currency": "ZAR"
+          },
+          "tax": "standard"
+        },
+        "page": 2,
+        "confidence": 950
+      }
+    ],
+    "stated_totals": {
+      "value": {
+        "net": {
+          "minor": 2166000,
+          "currency": "ZAR"
+        },
+        "vat": {
+          "minor": 324900,
+          "currency": "ZAR"
+        },
+        "gross": {
+          "minor": 2490900,
+          "currency": "ZAR"
+        }
+      },
+      "page": 2,
+      "confidence": 950
+    },
+    "carried": [
+      {
+        "value": {
+          "carried_forward": {
+            "minor": 1877000,
+            "currency": "ZAR"
+          }
+        },
+        "page": 1,
+        "confidence": 950
+      },
+      {
+        "value": {
+          "brought_forward": {
+            "minor": 1877000,
+            "currency": "ZAR"
+          }
+        },
+        "page": 2,
+        "confidence": 950
+      }
+    ],
+    "due": {
+      "value": {
+        "due": "2026-10-02",
+        "terms": "30 days"
+      },
+      "page": 2,
+      "confidence": 950
+    }
+  },
+  "model": {
+    "name": "sample-model",
+    "prompt_version": "p0"
+  },
+  "usage": {
+    "input_tokens": 1200,
+    "output_tokens": 300
+  }
+}

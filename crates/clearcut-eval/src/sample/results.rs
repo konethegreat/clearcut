@@ -128,6 +128,9 @@ fn set_confidence(extraction: &mut Extraction, confidence: Confidence) {
     if let Some(v) = extraction.stated_totals.as_mut() {
         v.confidence = confidence;
     }
+    for v in &mut extraction.carried {
+        v.confidence = confidence;
+    }
     if let Some(v) = extraction.due.as_mut() {
         v.confidence = confidence;
     }
