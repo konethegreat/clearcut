@@ -2414,7 +2414,9 @@ async fn search_events_query_plan_uses_trigram_index(pool: PgPool) {
     sqlx::query("analyze events;").execute(&pool).await.unwrap();
     sqlx::query("analyze documents;").execute(&pool).await.unwrap();
 
-    let mut tx = store.begin(tenant).await.unwrap();
+    // Explain as the table owner (matching `search_events` SECURITY DEFINER)
+    // so RLS's security barrier does not block the non-leakproof ILIKE index qual.
+    let mut tx = pool.begin().await.unwrap();
     sqlx::query("set local enable_seqscan = off")
         .execute(&mut *tx)
         .await

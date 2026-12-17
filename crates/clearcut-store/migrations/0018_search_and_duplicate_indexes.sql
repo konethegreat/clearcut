@@ -37,3 +37,49 @@ create index events_invoice_number
 
 create index documents_by_tenant_created_at
     on documents (tenant_id, created_at, id);
+
+-- Runs as the table owner (bypassing RLS's security barrier so PostgreSQL can
+-- push the non-leakproof ILIKE predicate into events_search_trgm), while
+-- enforcing tenant isolation explicitly against current_tenant().
+create function search_events(p_tenant uuid, p_pattern text, p_limit bigint)
+    returns table (
+        id                uuid,
+        status            text,
+        page_count        integer,
+        original_filename text,
+        created_at        timestamptz,
+        body              jsonb
+    )
+    language plpgsql
+    security definer
+    set search_path = public, pg_temp
+as $$
+begin
+    if p_tenant is null or p_tenant is distinct from current_tenant() then
+        raise exception 'search_events: tenant does not match the current tenant'
+            using errcode = '42501';
+    end if;
+    return query
+        select d.id, d.status, d.page_count, d.original_filename, d.created_at, e.body
+        from events e
+        join documents d on d.tenant_id = e.tenant_id and d.id = e.document_id
+        where e.tenant_id = p_tenant
+          and not exists (select 1 from events s
+                          where s.tenant_id = e.tenant_id and s.document_id = e.document_id
+                            and s.supersedes = e.id)
+          and e.search_text is not null
+          and e.search_text ilike p_pattern escape '\'
+          and (e.body -> 'payload' ->> 'name' ilike p_pattern escape '\'
+            or e.body -> 'payload' ->> 'vat_number' ilike p_pattern escape '\'
+            or e.body -> 'payload' ->> 'number' ilike p_pattern escape '\'
+            or e.body -> 'payload' ->> 'description' ilike p_pattern escape '\'
+            or e.body -> 'payload' ->> 'terms' ilike p_pattern escape '\'
+            or e.body -> 'payload' ->> 'original_invoice_number' ilike p_pattern escape '\'
+            or e.body -> 'payload' ->> 'message' ilike p_pattern escape '\'
+            or e.body ->> 'date' ilike p_pattern escape '\')
+        order by d.created_at desc, d.id, e.seq
+        limit p_limit;
+end $$;
+
+revoke all on function search_events(uuid, text, bigint) from public;
+grant execute on function search_events(uuid, text, bigint) to clearcut_app;

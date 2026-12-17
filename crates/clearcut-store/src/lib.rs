@@ -215,6 +215,7 @@ const EARLIER_DOCUMENTS_WITH_INVOICE_NUMBER_SQL: &str = "with earlier as ( \
                      and s.supersedes = e.id) \
  order by d.created_at, d.id, e.seq";
 
+#[cfg(test)]
 const SEARCH_EVENTS_SQL: &str =
     "select d.id, d.status, d.page_count, d.original_filename, d.created_at, e.body \
      from events e \
@@ -809,12 +810,15 @@ impl Store {
             String,
             OffsetDateTime,
             serde_json::Value,
-        )> = sqlx::query_as(SEARCH_EVENTS_SQL)
-            .bind(tenant.0)
-            .bind(&pattern)
-            .bind(limit)
-            .fetch_all(&mut *tx)
-            .await?;
+        )> = sqlx::query_as(
+            "select id, status, page_count, original_filename, created_at, body \
+             from search_events($1, $2, $3)",
+        )
+        .bind(tenant.0)
+        .bind(&pattern)
+        .bind(limit)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
         rows.into_iter()
             .map(|(id, status, page_count, original_filename, created_at, body)| {
